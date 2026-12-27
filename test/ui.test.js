@@ -900,19 +900,254 @@ test.describe('Deka app', { skip }, () => {
   };
   const today = () => page.js("(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })()");
 
-  test('new deka: in the header menu and Profile only while a deka is live, and Cancel changes nothing', async () => {
-    await seed(dayFive());
-    await click('[data-a=more]');
-    assert.equal(await page.js("document.querySelectorAll('#sheet [data-a=new-deka]').length"), 1);
-    await click('#sheet [data-a=go-profile]');
-    assert.match(await text('main'), /Start a new deka/);
-    await click('main [data-a=new-deka]');
-    await click('#sheet [data-a=sheet-close]');
-    assert.equal((await stored()).current.id, 'c1');
-    await fresh();
-    await click('[data-a=intro-start]');
-    await click('[data-a=more]');
-    assert.equal(await page.js("document.querySelectorAll('#sheet [data-a=new-deka]').length"), 0, 'nothing to end while planning');
+  // A deka that starts n days from today, live unless told otherwise.
+  const startingIn = (n, extra = {}) => { const st = liveState(1, extra); st.current.start = daysAgo(-n); return st; };
+  const sheetButtons = () => page.js("[...document.querySelectorAll('#sheet .stack button')].map(b => b.textContent.trim())");
+  const GOALS = ['Same goals, full counts', "Same goals, only what's left", 'Start empty'];
+
+  test('new deka: in the header menu and Profile in every state, straight to the goals when nothing is running', async () => {
+    const day10 = liveState(10); day10.current.reviewOpened = daysAgo(0);
+    const notStarted = liveState(1, { status: 'planning' });
+    const states = [['not started', notStarted, false], ['starting later', startingIn(3), false], ['live', dayFive(), true], ['Day 10', day10, true], ['ended', liveState(15), false]];
+    for (const [name, st, running] of states) {
+      await seed(st);
+      await page.waitFor("document.querySelector('[data-a=more]')");
+      const id = (await stored()).current.id;
+      const check = async () => {
+        assert.match(await text('#sheet .sheet-q'), running ? /End this deka and start a new one\?/ : /What comes with you\?/, name);
+        assert.deepEqual(await sheetButtons(), running ? ['End with a quick review', 'Just start over', 'Cancel'] : [...GOALS, 'Cancel'], name);
+      };
+      await click('[data-a=more]'); await click('#sheet [data-a=new-deka]'); await check();
+      await click('#sheet .stack [data-a=sheet-close]');
+      await click('[data-a=more]'); await click('#sheet [data-a=go-profile]');
+      assert.match(await text('main'), /Start a new deka/, name);
+      await click('main [data-a=new-deka]'); await check();
+      await click('#sheet .stack [data-a=sheet-close]');
+      assert.equal((await stored()).current.id, id, `${name}: Cancel changes nothing`);
+    }
+    // Someone who never had a goal has none to bring.
+    await fresh(); await click('[data-a=intro-start]');
+    await click('[data-a=more]'); await click('#sheet [data-a=new-deka]');
+    assert.deepEqual(await sheetButtons(), ['Start empty', 'Cancel']);
+  });
+
+  test('new deka from one that never started: it is kept as such, its goals come along, and Undo puts it back', async () => {
+    await seed(liveState(1, { status: 'planning' }));
+    const was = (await stored()).current;
+    await click('[data-a=more]'); await click('#sheet [data-a=new-deka]'); await click('#sheet [data-a=nd-goals][data-v=full]');
+    await idle(); await sleep(300);
+    let st = await stored();
+    assert.equal(st.spans[0].endedDay, 0);
+    assert.deepEqual(st.current.intentions.map(g => g.target), [5, 3, 2]);
+    await click('.toast [data-a=toast-undo]');
+    st = await stored();
+    assert.equal(st.spans.length, 0);
+    assert.deepEqual(st.current, was);
+  });
+
+  test('new deka on Day 10 while the review is still being written: the review stops and the new one starts', async () => {
+    await seed(liveState(5));
+    // Every reply hangs until it is stopped, as on a slow network.
+    const st = liveState(10); st.owner = who.user.id;
+    await page.js("window.name = 'hang'");
+    await page.S('Page.addScriptToEvaluateOnNewDocument', { source: "if (window.name === 'hang') { const f = window.fetch; window.fetch = (u, o) => String(u).includes('/api/chat') && window.name === 'hang' ? new Promise((r, no) => o.signal.addEventListener('abort', () => no(new DOMException('x', 'AbortError')))) : f(u, o); }" });
+    await seed(st, 'deka.v1', { sameAccount: true });
+    await page.waitFor("document.querySelector('#chat[aria-busy]')");
+    await page.js("window.name = ''");
+    await click('[data-a=more]'); await click('#sheet [data-a=new-deka]'); await click('#sheet [data-a=nd-end][data-v=plain]'); await click('#sheet [data-a=nd-goals][data-v=empty]');
+    const now = await stored();
+    assert.equal(now.spans[0].endedDay, 10);
+    assert.equal(now.current.intentions.length, 0);
+    assert.match(await text('.chat-empty'), /What do the next 10/);
+  });
+
+  test('a deka whose days have passed ends by itself and opens a fresh chat with a button to start again', async () => {
+    const st = liveState(15); st.current.occurrences[0].done = true;
+    await seed(st);
+    await page.waitFor("document.querySelector('.chat-empty.ended')");
+    assert.equal(await text('.chat-empty.ended p'), 'Your last deka ended. Start a new one?');
+    assert.equal(await page.js("Boolean(document.querySelector('.chat-empty .mk-large') && document.querySelector('.chat-empty button.btn'))"), true);
+    assert.equal(await page.js("document.querySelector('.brief')"), null);
+    let s = await stored();
+    assert.deepEqual([s.spans[0].id, s.spans[0].status, s.spans[0].endedDay, s.spans[0].closed], ['c1', 'done', 10, daysAgo(5)]);
+    assert.deepEqual([s.current.start, s.current.status, s.current.chat.length], [await today(), 'planning', 0]);
+    // It holds after a reload and in the account's own copy.
+    await page.go(); await page.waitFor("document.querySelector('.chat-empty.ended')");
+    assert.equal((await stored()).spans.length, 1);
+    await click('[data-a=more]'); await click('#sheet [data-a=go-past]');
+    assert.equal(await page.js("document.querySelectorAll('.list .when')[1].textContent"), 'Ended on Day 10');
+    await click('[data-a=back]'); await page.waitFor("document.querySelector('.chat-empty.ended')");
+    // The button opens the goals step, with the ended deka's goals.
+    await click('.chat-empty [data-a=new-deka]');
+    assert.deepEqual(await sheetButtons(), [...GOALS, 'Cancel']);
+    await click('#sheet [data-a=nd-goals][data-v=left]'); await idle();
+    s = await stored();
+    assert.deepEqual(s.current.intentions.map(g => g.target), [4, 3, 2], 'one run was done');
+    assert.equal(s.spans.length, 1, 'the empty chat leaves nothing in Past dekas');
+    // Choosing to start empty asks the usual first question, not the same thing again.
+    await seed(liveState(15)); await page.waitFor("document.querySelector('.chat-empty.ended')");
+    await click('.chat-empty [data-a=new-deka]'); await click('#sheet [data-a=nd-goals][data-v=empty]');
+    assert.match(await text('.chat-empty'), /What do the next 10/);
+  });
+
+  test('a past deka with no session done, live or never confirmed, ended before it started', async () => {
+    for (const status of ['live', 'planning']) {
+      await seed(liveState(11, { status }));
+      await page.waitFor("document.querySelector('.chat-empty.ended')");
+      await page.waitFor("JSON.parse(localStorage.getItem('deka.sync')).seen && Object.keys(JSON.parse(localStorage.getItem('deka.sync')).outbox).length === 0", 8000);
+      const row = (await fake.pool.query("select role, status, ended_day from public.dekas where user_id = $1 and id = 'c1'", [who.user.id])).rows[0];
+      assert.deepEqual(row, { role: 'past', status: 'done', ended_day: 0 }, 'the account knows it too');
+      await click('[data-a=more]'); await click('#sheet [data-a=go-past]');
+      assert.equal(await page.js("document.querySelectorAll('.list .when')[1].textContent.replace(/\\u00a0/g, ' ')"), 'Ended before it started');
+    }
+    // One with nothing in it leaves nothing behind; it just moves to today.
+    const st = liveState(20, { status: 'planning' }); st.current.intentions = []; st.current.occurrences = [];
+    await seed(st);
+    await page.waitFor("document.querySelector('.chat-empty')");
+    assert.match(await text('.chat-empty'), /What do the next 10/);
+    const s = await stored();
+    assert.deepEqual([s.spans.length, s.current.id, s.current.start], [0, 'c1', await today()]);
+  });
+
+  test('two devices closing the same deka open one fresh chat, and a newer deka from the account wins', async () => {
+    await seed(liveState(15)); await page.waitFor("document.querySelector('.chat-empty.ended')");
+    const settled = () => page.waitFor("Object.keys(JSON.parse(localStorage.getItem('deka.sync') || '{\"outbox\":{\"x\":1}}').outbox).length === 0", 8000);
+    await settled();
+    await seed(liveState(15), 'deka.v1', { sameAccount: true });
+    await page.waitFor("document.querySelector('.chat-empty.ended')"); await settled();
+    let s = await stored();
+    assert.deepEqual([s.current.id, s.spans.map(x => x.id)], ['c1n', ['c1']]);
+    // The account has moved on to a new deka; a device still holding the old one takes that.
+    await click('.chat-empty [data-a=new-deka]'); await click('#sheet [data-a=nd-goals][data-v=full]'); await idle(); await sleep(1300); await settled();
+    const id = (await stored()).current.id;
+    await seed(liveState(15), 'deka.v1', { sameAccount: true });
+    await page.waitFor("document.querySelector('.brief')");
+    s = await stored();
+    assert.equal(s.current.id, id);
+    assert.deepEqual(s.spans.map(x => x.id), ['c1']);
+  });
+
+  test('the brief follows the date across a month and a year, again on focus, and closes the deka after its last day', async () => {
+    // A clock the test can move. window.name survives a reload.
+    const { result } = await page.S('Page.addScriptToEvaluateOnNewDocument', { source: "(() => { const D = Date; window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(Date.now()); } static now() { return /^at /.test(window.name) ? new D(window.name.slice(3)).getTime() : D.now(); } }; })()" });
+    const at = async (when, act) => { await page.js(`window.name = 'at ${when}T12:00:00'`); if (act) await act(); };
+    const focus = () => page.js("window.dispatchEvent(new Event('focus'))");
+    const line = async () => (await text('.brief-line')).split(',')[0];
+    const state = (start, status = 'live') => { const st = liveState(1, { status, start }); st.current.occurrences[0].done = status === 'live'; return st; };
+    try {
+      for (const status of ['live', 'planning']) {
+        await at('2026-12-26'); await seed(state('2026-12-28', status));
+        assert.equal(await line(), 'Starts in 2 days', status);
+        await at('2026-12-27', focus);
+        assert.equal(await line(), 'Starts in 1 day', status);
+      }
+      await at('2026-12-28'); await seed(state('2026-12-28'));
+      assert.equal(await line(), 'Day 1 of 10');
+      await at('2027-01-01', focus);
+      assert.equal(await line(), 'Day 5 of 10', 'across the year');
+      // The brief moves on even while a message is being typed.
+      await page.js("document.getElementById('msg').focus()");
+      await at('2027-01-05', focus);
+      assert.equal(await line(), 'Day 9 of 10');
+      await page.js('document.activeElement.blur()');
+      await at('2027-01-07', focus);
+      await page.waitFor("document.querySelector('.chat-empty.ended')");
+      let s = await stored();
+      assert.deepEqual([s.spans[0].closed, s.spans[0].endedDay, s.current.start], ['2027-01-06', 10, '2027-01-07']);
+      // Across the end of a short month, to its last day and the day after.
+      await at('2027-03-06'); const feb = state('2027-02-25'); feb.current.reviewOpened = '2027-03-06'; await seed(feb);
+      assert.equal(await line(), 'Day 10 of 10');
+      await at('2027-03-07', focus);
+      await page.waitFor("document.querySelector('.chat-empty.ended')");
+      s = await stored();
+      assert.deepEqual([s.spans[0].closed, s.current.start], ['2027-03-06', '2027-03-07']);
+      // Offline there is no account to wait for.
+      await at('2027-04-01'); await seed(state('2027-03-30'));
+      assert.equal(await line(), 'Day 3 of 10');
+      await page.js("Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })");
+      await at('2027-04-09', focus);
+      assert.equal(await page.js("Boolean(document.querySelector('.chat-empty.ended'))"), true);
+    } finally {
+      await page.S('Page.removeScriptToEvaluateOnNewDocument', { identifier: result.identifier });
+      await page.js("window.name = ''"); await page.go();
+    }
+  });
+
+  /* Failures: a short message, real buttons, and the reason behind Details. */
+  // The app words a cut itself, by whether any of the reply had arrived.
+  const WHY = { ...require('../lib/failure').WHY, cut: 'The connection dropped before a reply. Try again on a different network.' };
+  // Answers the next chat with these server sent events. cut: the connection then breaks.
+  const answer = (events, { cut = false, status = 200 } = {}) => page.js(`(() => { const f = window.__fetch || (window.__fetch = window.fetch); window.fetch = (u, o) => {
+    if (!String(u).includes('/api/chat')) return f(u, o);
+    window.fetch = f;
+    const e = new TextEncoder(); let sent = false;
+    return Promise.resolve(new Response(new ReadableStream({ pull(c) { if (!sent) { sent = true; c.enqueue(e.encode(${JSON.stringify(events.map(([ev, d]) => `event: ${ev}\ndata: ${JSON.stringify(d)}\n\n`).join(''))})); } else ${cut ? "c.error(new TypeError('network error'))" : 'c.close()'}; } }), { status: ${status} })); }; })()`);
+  // The mark settles first, then the chat is drawn once more with what went wrong.
+  const failed = async () => { await idle(); await page.waitFor("document.querySelector('.msg.deka:last-child .msg-error')"); };
+  // The last line of any wrapped sentence is at least half as wide as its widest.
+  const shortLines = sel => page.js(`[...document.querySelectorAll(${JSON.stringify(sel)})].filter(el => { const r = document.createRange(); r.selectNodeContents(el); const rows = new Map(); for (const b of r.getClientRects()) { const k = Math.round(b.top / 6); const v = rows.get(k) || [1e9, 0]; rows.set(k, [Math.min(v[0], b.left), Math.max(v[1], b.right)]); } const w = [...rows.values()].map(v => v[1] - v[0]); return w.length > 1 && w.at(-1) < Math.max(...w) * .5; }).map(el => el.textContent)`);
+
+  test('each failure keeps its short message, and Details says why in one plain sentence', async () => {
+    await seed(liveState(4));
+    for (const [category, sentence] of Object.entries(WHY)) {
+      const short = category === 'rate_limited' ? 'Deka is busy. Try again soon.' : 'Deka did not answer.';
+      await answer([['error', { message: short, category, why: require('../lib/failure').WHY[category] }], ['done', {}]]);
+      await say('plan it'); await failed();
+      const last = ".msg.deka:last-child .msg-error";
+      assert.equal(await text(`${last} span`), short);
+      assert.equal(await page.js(`document.querySelector('${last} .why')`), null, 'closed at first');
+      const look = await page.js(`[...document.querySelectorAll('${last} button')].map(b => { const c = getComputedStyle(b); return [b.textContent, b.className, c.textDecorationLine, b.getBoundingClientRect().height >= 44]; })`);
+      assert.deepEqual(look, [['Try again', 'btn', 'none', true], ['Details', 'btn', 'none', true]]);
+      await click(`${last} [data-a=why]`);
+      assert.equal(await text(`${last} .why`), sentence);
+      assert.equal(await page.js(`document.querySelector('${last} [data-a=why]').getAttribute('aria-expanded')`), 'true');
+    }
+    for (const w of [320, 390]) {
+      await page.S('Emulation.setDeviceMetricsOverride', { width: w, height: 844, deviceScaleFactor: 3, mobile: true });
+      await page.js("document.querySelectorAll('.msg-error [data-a=why][aria-expanded=false]').forEach(b => b.click())");
+      assert.deepEqual(await shortLines('.msg-error .why'), [], `${w}px`);
+      assert.equal(await page.js('document.documentElement.scrollWidth <= innerWidth'), true, `${w}px`);
+    }
+    await page.size(390);
+  });
+
+  test('a reply cut partway keeps its words, says Interrupted, and Try again asks once more', async () => {
+    const DROPPED = 'The connection dropped mid reply. Try again on a different network.';
+    // The connection breaking, the stream just ending, and the server saying so all read the same.
+    for (const [events, opts] of [[[], { cut: true }], [[], {}], [[['error', { message: 'Deka did not answer.', category: 'cut' }], ['done', {}]], {}]]) {
+      await seed(liveState(4));
+      await answer([['text', { delta: 'Runs first,' }], ['text', { delta: ' then gym' }], ...events], opts);
+      await say('plan it'); await failed();
+      assert.equal(await lastDeka(), 'Runs first, then gym');
+      assert.equal(await text('.msg-error span'), 'Interrupted.');
+      await click('.msg-error [data-a=why]');
+      assert.equal(await text('.msg-error .why'), DROPPED);
+      const m = (await stored()).current.chat.at(-1);
+      assert.deepEqual([m.text, m.interrupted, m.category], ['Runs first, then gym', true, 'cut']);
+      await click('.msg-error [data-a=retry]'); await idle(); await sleep(1300);
+      assert.equal(await page.js("document.querySelector('.msg-error')"), null);
+      const chat = (await stored()).current.chat;
+      assert.deepEqual(chat.map(x => x.role), ['user', 'deka'], 'the same message, asked again');
+      assert.notEqual(chat[1].text, 'Runs first, then gym');
+    }
+    // Vercel's own answers carry no category; the status says it.
+    await answer([], { status: 504 }); await say('plan it'); await failed();
+    await click('.msg.deka:last-child [data-a=why]');
+    assert.equal(await text('.msg.deka:last-child .why'), WHY.timed_out);
+  });
+
+  test('no short last line on the ended chat or its sheet at 390 and 320', async () => {
+    await seed(liveState(15)); await page.waitFor("document.querySelector('.chat-empty.ended')");
+    for (const w of [320, 390]) {
+      await page.S('Emulation.setDeviceMetricsOverride', { width: w, height: w === 320 ? 568 : 844, deviceScaleFactor: 3, mobile: true });
+      assert.deepEqual(await shortLines('.chat-empty p, .brief-line span'), [], `${w}px`);
+      await click('.chat-empty [data-a=new-deka]');
+      assert.deepEqual(await shortLines('#sheet p, #sheet .stack button'), [], `${w}px sheet`);
+      await click('#sheet .stack [data-a=sheet-close]');
+      const box = await page.js("(() => { const b = document.querySelector('.chat-empty .btn').getBoundingClientRect(), d = document.getElementById('dock').getBoundingClientRect(); return b.bottom < d.top && b.left >= 16 && b.right <= innerWidth - 16; })()");
+      assert.equal(box, true, `${w}px: the button is clear of the composer`);
+    }
+    await page.size(390);
   });
 
   test('new deka: a quick review and only what is left', async () => {
@@ -1135,11 +1370,14 @@ test.describe('Deka app', { skip }, () => {
 
   test('Apple or Google: what the provider gave is kept, and only a username is asked for', async () => {
     fake.oauth.email = `sam${Date.now()}@example.com`;
+    // The light buttons, whatever this computer is set to.
+    await page.S('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
     await signedOut();
     const google = await page.js("(() => { const b = document.querySelector('.google-btn'); const cs = getComputedStyle(b); return { text: b.textContent.trim(), bg: cs.backgroundColor, border: cs.borderColor, h: Math.round(b.getBoundingClientRect().height) }; })()");
     assert.deepEqual(google, { text: 'Sign in with Google', bg: 'rgb(255, 255, 255)', border: 'rgb(116, 119, 117)', h: 40 });
     const apple = await page.js("(() => { const b = document.querySelector('.apple-btn'); const cs = getComputedStyle(b); return { text: b.textContent.trim(), bg: cs.backgroundColor, color: cs.color, h: Math.round(b.getBoundingClientRect().height) }; })()");
     assert.deepEqual(apple, { text: 'Sign in with Apple', bg: 'rgb(0, 0, 0)', color: 'rgb(255, 255, 255)', h: 44 });
+    await page.S('Emulation.setEmulatedMedia', { features: [] });
     await click('.google-btn');
     await page.waitFor("document.getElementById('username') && !document.getElementById('first')", 8000);
     assert.match(await text('.auth h1'), /Pick a/);

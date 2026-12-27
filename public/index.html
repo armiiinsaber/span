@@ -333,7 +333,10 @@ body.toasting main { padding-bottom: calc(var(--tabs-top) + var(--dock-h) + 108p
 .gr.fixed { grid-template-columns: auto minmax(0, 1fr) auto; }
 .fixed-time { display: flex; justify-content: space-between; align-items: center; min-height: 52px; border-bottom: 1px solid var(--hairline); }
 .fixed-time input { min-height: var(--tap); border: 0; background: none; font-size: var(--t-body); text-align: right; color: var(--ink); }
-.msg-error { margin-top: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--t-subhead); }
+.msg-error { margin-top: 10px; font-size: var(--t-subhead); }
+.msg-error span { display: block; }
+.msg-error .why { margin: 4px 0 0; color: var(--ink-soft); text-wrap: balance; }
+.msg-error .row, .recap-note .row { display: flex; gap: 8px; margin-top: 10px; }
 .list.health .setting { align-items: flex-start; }
 .list.health .hn { font-size: var(--t-footnote); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: normal; overflow-wrap: anywhere; padding-top: 2px; }
 .list.health .hv { text-align: right; font-weight: 600; white-space: normal; }
@@ -353,6 +356,10 @@ body.toasting main { padding-bottom: calc(var(--tabs-top) + var(--dock-h) + 108p
 body.kb .chat-empty.float { top: calc(var(--vv-top) + 12px); bottom: calc(var(--kb) + var(--dock-h)); transition: top .25s var(--ease), bottom .25s var(--ease); }
 .chat-empty.float .mk { width: min(48px, 22cqh); height: min(48px, 22cqh); margin-bottom: min(18px, 6cqh); }
 .chat-empty.float .display { font-size: min(var(--t-title1), 13cqh); max-width: 16ch; }
+/* After a deka that ended by itself: the large mark, one quiet line and a button to go on. */
+.chat-empty.ended .mk { width: min(88px, 30cqh); height: min(88px, 30cqh); }
+.chat-empty.ended p { margin: 0 0 min(18px, 5cqh); color: var(--ink-soft); font-size: var(--t-body); text-wrap: balance; }
+.chat-empty.ended .btn { pointer-events: auto; }
 .day-sep { text-align: center; font-size: var(--t-footnote); font-weight: 600; color: var(--ink-soft); padding: 4px 0; }
 
 /* Cards in the chat */
@@ -803,8 +810,7 @@ body.no-tabs .toast { bottom: calc(var(--safe-b) + 16px); }
 .stack { display: grid; gap: 10px; padding-bottom: 8px; }
 .stack .link { justify-self: center; }
 .msg.recap .eyebrow { display: block; margin-bottom: 4px; }
-.recap-note { display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; font-size: var(--t-subhead); color: var(--ink-soft); }
-.recap-note .link { margin-left: -4px; }
+.recap-note { font-size: var(--t-subhead); color: var(--ink-soft); }
 .menu { list-style: none; margin: 0 0 8px; padding: 0; border-top: 1px solid var(--hairline); }
 .menu button { display: flex; width: 100%; justify-content: space-between; align-items: center; min-height: 60px; font-size: var(--t-body); border-bottom: 1px solid var(--hairline); text-align: left; }
 .menu svg { width: 1.06rem; height: 1.06rem; color: var(--ink-soft); }
@@ -936,7 +942,7 @@ const SYNC_KEY = 'deka.sync';
 const readJson = k => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } };
 const TABLES = ['dekas', 'goals', 'sessions', 'notes', 'messages'];
 // Message fields that stay on this device: what Retry needs, and passing errors.
-const LOCAL_ONLY = ['undo', 'retry', 'error', 'fresh'];
+const LOCAL_ONLY = ['undo', 'retry', 'error', 'errorKind', 'category', 'why', 'fresh'];
 const COLS = {
   dekas: ['role', 'status', 'start_date', 'closed', 'ended_day', 'summary', 'summarized_up_to', 'checked', 'checkin', 'reflection', 'review', 'review_opened', 'off_streak', 'brief', 'deleted'],
   goals: ['deka_id', 'goal_id', 'name', 'type', 'tag', 'target', 'icon', 'category', 'energy', 'social', 'fun', 'time_of_day', 'weekend', 'day', 'time', 'hours', 'until_day', 'until_goal', 'position', 'deleted'],
@@ -958,7 +964,7 @@ function rowsOf() {
   const rows = new Map();
   const put = (table, row) => rows.set(`${table}/${row.id}`, { table, row: { user_id: S.owner, ...row } });
   const deka = (sp, role) => {
-    put('dekas', { id: sp.id, role, status: sp.status, start_date: sp.start || null, closed: sp.closed || null, ended_day: sp.endedDay || null, summary: sp.summary || '', summarized_up_to: sp.summarizedUpTo || 0, checked: sp.checked || [], checkin: sp.checkin || {}, reflection: sp.reflection || '', review: sp.review || '', review_opened: sp.reviewOpened || null, off_streak: sp.offStreak || 0, brief: sp.brief || { rules: [], questions: [] }, deleted: false });
+    put('dekas', { id: sp.id, role, status: sp.status, start_date: sp.start || null, closed: sp.closed || null, ended_day: sp.endedDay ?? null, summary: sp.summary || '', summarized_up_to: sp.summarizedUpTo || 0, checked: sp.checked || [], checkin: sp.checkin || {}, reflection: sp.reflection || '', review: sp.review || '', review_opened: sp.reviewOpened || null, off_streak: sp.offStreak || 0, brief: sp.brief || { rules: [], questions: [] }, deleted: false });
     (sp.intentions || []).forEach((g, i) => put('goals', { id: `${sp.id}:${g.id}`, deka_id: sp.id, goal_id: g.id, name: g.name || '', type: g.type || 'do', tag: g.tag || '', target: g.target || 1, icon: g.icon || null, category: g.category || null, energy: g.energy || null, social: g.social || null, fun: g.fun || null, time_of_day: g.time_of_day || null, weekend: g.weekend || null, day: g.day || null, time: g.time || null, hours: g.hours || null, until_day: g.until_day || null, until_goal: g.until_goal || null, position: i, deleted: false }));
     (sp.occurrences || []).forEach((o, i) => put('sessions', { id: `${sp.id}:${o.intention_id}@${o.day}`, deka_id: sp.id, goal_id: o.intention_id, day: o.day, done: Boolean(o.done), missed: Boolean(o.missed), detail: o.detail || '', position: i, deleted: false }));
     for (const [day, text] of Object.entries(sp.notes || {})) if (text) put('notes', { id: `${sp.id}:${day}`, deka_id: sp.id, day: Number(day), text, deleted: false });
@@ -1099,7 +1105,8 @@ function placeSpan(sp, role) {
   if (S[slot] === sp) return;
   const was = S[slot];
   drop(sp);
-  if (was && was !== sp) { drop(was); S.spans.push(was); }
+  // One with nothing in it, like the fresh deka this device opened by itself, leaves nothing to keep.
+  if (was && was !== sp) { drop(was); if (!isBlank(was)) S.spans.push(was); }
   S[slot] = sp;
 }
 function applyRemote(table, row) {
@@ -1107,7 +1114,7 @@ function applyRemote(table, row) {
     let sp = spanById(row.id);
     if (row.deleted) { if (sp) { if (S.current === sp) S.current = null; if (S.next === sp) S.next = null; S.spans = S.spans.filter(x => x !== sp); } return; }
     if (!sp) { sp = newSpan(row.start_date || todayIso()); sp.id = row.id; }
-    Object.assign(sp, { status: row.status, start: row.start_date || sp.start, closed: row.closed || undefined, endedDay: row.ended_day || undefined, summary: row.summary || '', summarizedUpTo: row.summarized_up_to || 0, checked: row.checked || [], checkin: row.checkin || {}, reflection: row.reflection || '', review: row.review || '', reviewOpened: row.review_opened || undefined, offStreak: row.off_streak || 0 });
+    Object.assign(sp, { status: row.status, start: row.start_date || sp.start, closed: row.closed || undefined, endedDay: row.ended_day ?? undefined, summary: row.summary || '', summarizedUpTo: row.summarized_up_to || 0, checked: row.checked || [], checkin: row.checkin || {}, reflection: row.reflection || '', review: row.review || '', reviewOpened: row.review_opened || undefined, offStreak: row.off_streak || 0 });
     sp.brief = { rules: (row.brief && row.brief.rules) || [], questions: (row.brief && row.brief.questions) || [] };
     if (sp.closed === undefined) delete sp.closed; if (sp.endedDay === undefined) delete sp.endedDay; if (sp.reviewOpened === undefined) delete sp.reviewOpened;
     placeSpan(sp, row.role);
@@ -1164,7 +1171,9 @@ async function uploadPending() {
   } finally { uploading = false; }
 }
 async function syncNow() {
-  try { await pullNow(); await uploadPending(); await pushNow(); } catch {}
+  // The account's copy comes first: another device may have closed the same deka already.
+  if (!pulling) { try { await pullNow(); } catch {} if (closeStale() && !ui.checking) render(); }
+  try { await uploadPending(); await pushNow(); } catch {}
   if (!ui.turn && !ui.sheet && !document.activeElement?.matches('textarea, input')) render();
 }
 // First time signed in on this device: the account's data comes down, or what was here goes up.
@@ -1264,14 +1273,21 @@ function spread(n, from = 1) {
   return Array.from({ length: n }, (_, i) => days[Math.floor((i + .5) * days.length / n)]);
 }
 const isLive = span => span && span.status === 'live';
+// Nothing of the person's in it: no goals, no sessions, no notes, and no chat past a carried over review.
+const isBlank = span => !span.intentions.length && !span.occurrences.length && !Object.values(span.notes || {}).some(Boolean) && span.chat.every(m => m.recap);
+// Every one of its ten days has passed.
+const isStale = span => Boolean(span) && dayNum(span) > 10;
+const startsIn = span => { const n = 1 - dayNum(span); return `Starts in ${n} ${n === 1 ? 'day' : 'days'}`; };
 const openFrom = span => isLive(span) ? Math.min(9, Math.max(1, dayNum(span))) : 1;
 // A deka ended early counts only the days it ran: what was planned on them, and what got done.
-const ranOcc = sp => sp.endedDay ? sp.occurrences.filter(o => o.day <= sp.endedDay) : sp.occurrences;
-const wantOf = (sp, g) => sp.endedDay ? ranOcc(sp).filter(o => o.intention_id === g.id).length : g.target;
+// endedDay is 1 to 9 for those, 10 for one that ran its course, and 0 for one that never got going.
+const cutShort = sp => sp.endedDay > 0 && sp.endedDay < 10;
+const ranOcc = sp => cutShort(sp) ? sp.occurrences.filter(o => o.day <= sp.endedDay) : sp.occurrences;
+const wantOf = (sp, g) => cutShort(sp) ? ranOcc(sp).filter(o => o.intention_id === g.id).length : g.target;
 const spanRange = sp => sp.endedDay ? `${fmt(sp.start)} to ${fmt(addDays(sp.start, sp.endedDay - 1))}` : range(sp.start);
 function summary(span) {
   const parts = span.intentions.map(it => `${it.name} ${doneOf(span, it.id)}/${wantOf(span, it)}`);
-  const bits = [`Deka ${spanRange(span)}${span.endedDay ? `, ended early on day ${span.endedDay}` : ''}: ${parts.join(', ') || 'nothing planned'}.`];
+  const bits = [`Deka ${spanRange(span)}${cutShort(span) ? `, ended early on day ${span.endedDay}` : span.endedDay === 0 ? ', ended before it started' : ''}: ${parts.join(', ') || 'nothing planned'}.`];
   if (span.reflection) bits.push(`Their reflection: ${span.reflection}`);
   if (span.review) bits.push(`Your read: ${span.review}`);
   return bits.join(' ');
@@ -1436,6 +1452,7 @@ const ui = {
   briefOpen: false, // the brief shown in full
   unfold: null,     // the deka whose older messages are showing
   openCards: new Set(), // settled cards opened from their chip
+  why: new Set(),   // failed replies whose Details are open
   syncing: '',      // '', 'waiting' (changes kept here until online) or 'off' (signed out)
 };
 
@@ -1935,6 +1952,8 @@ function chatSpan() { if (!S.current) S.current = newSpan(todayIso()); return S.
 // float: nothing else in the chat, so it centres itself above the composer.
 function chatEmpty(span, { float = true } = {}) {
   const cls = `chat-empty fade${float ? ' float' : ''}`;
+  if (justEnded(span)) return `<div class="${cls} ended">${mark('large')}<p>Your last deka ended. Start a new&nbsp;one?</p><button class="btn" data-a="new-deka">Start a new deka</button></div>`;
+  if (isLive(span) && dayNum(span) < 1) return `<div class="${cls}">${mark('medium')}<h1 class="display small">${startsIn(span)}</h1></div>`;
   if (phase() === 'planning') return `<div class="${cls}">${mark('medium')}<h1 class="display small">What do the next 10&nbsp;days&nbsp;hold?</h1></div>`;
   return `<div class="${cls}">${mark('medium')}<h1 class="display small">Day ${Math.min(dayNum(span), 10)}</h1></div>`;
 }
@@ -2035,14 +2054,34 @@ function msgView(msg, { readonly = false } = {}) {
   }
   if (msg.recap) {
     const busy = ui.turn && ui.turn.recap === msg;
-    const note = msg.skipped ? `<div class="recap-note" role="status"><span>${busy ? 'Writing the&nbsp;review.' : msg.skipped === 'offline' ? 'Review skipped. You were&nbsp;offline.' : "Review didn't&nbsp;load."}</span>${busy ? '' : `<button class="link" data-a="review-again" data-m="${msg.id}">Try again</button>`}</div>` : '';
+    const note = msg.skipped ? `<div class="recap-note" role="status"><span>${busy ? 'Writing the&nbsp;review.' : msg.skipped === 'offline' ? 'Review skipped. You were&nbsp;offline.' : "Review didn't&nbsp;load."}</span>${busy ? '' : `<div class="row"><button class="btn" data-a="review-again" data-m="${msg.id}">Try again</button></div>`}</div>` : '';
     return `<div class="msg deka recap" id="m-${msg.id}"><span class="eyebrow">Your last deka</span>${msg.text ? `<p class="say"><span class="t">${paragraphs(msg.text)}</span></p>` : ''}${note}</div>`;
   }
   const live = ui.turn && ui.turn.msg === msg;
   const text = live ? ui.turn.shown : msg.text;
   const cards = (msg.cards || []).map((c, i) => cardView(msg, c, i, readonly)).join('');
-  const err = msg.error && !readonly ? `<div class="msg-error" role="alert"><span>${esc(msg.error)}</span>${msg.errorKind === 'setup' ? '<button class="link" data-a="setup-details">Details</button>' : ''}<button class="link" data-a="retry" data-m="${msg.id}">Try again</button></div>` : '';
+  const err = msg.error && !readonly ? errorView(msg) : msg.interrupted ? '<div class="msg-error"><span>Interrupted.</span></div>' : '';
   return `<div class="msg deka" id="m-${msg.id}"${live ? ' aria-busy="true"' : ''}><p class="say"><span class="t">${paragraphs(text)}</span>${live ? `${mark('inline', true)}<span class="waking" hidden>Waking up</span><span class="sr">Deka is thinking</span>` : ''}</p><div class="cards">${cards}</div>${err}${live ? '' : actsView(msg, readonly)}</div>`;
+}
+
+// Why a turn failed. The server sends the sentence with its category (lib/failure.js); these are for
+// what only the app can see, when the server never got to say.
+const WHY = {
+  cut: 'The connection dropped mid reply. Try again on a different network.',
+  timed_out: 'The reply took too long and timed out.',
+  too_large: 'The message and its files were too large to send.',
+  other: 'Something went wrong on the server. Try again soon.',
+};
+function whyOf(msg) {
+  if (msg.category === 'cut' && !msg.interrupted) return 'The connection dropped before a reply. Try again on a different network.';
+  return msg.why || WHY[msg.category] || WHY.other;
+}
+// The short message, then the actions. A setup problem opens its checks; any other says why in place.
+function errorView(msg) {
+  const open = ui.why.has(msg.id);
+  const details = msg.errorKind === 'setup' ? '<button class="btn" data-a="setup-details">Details</button>'
+    : msg.category ? `<button class="btn" data-a="why" data-m="${msg.id}" aria-expanded="${open}">Details</button>` : '';
+  return `<div class="msg-error" role="alert"><span>${esc(msg.error)}</span>${open && msg.category ? `<p class="why">${nb(whyOf(msg))}</p>` : ''}<div class="row"><button class="btn" data-a="retry" data-m="${msg.id}">Try again</button>${details}</div></div>`;
 }
 
 /* Message actions */
@@ -2379,7 +2418,7 @@ function briefView(span) {
   const rules = b.rules || [], questions = b.questions || [];
   if (!goals.length && !fixed.length && !rules.length && !questions.length) return '';
   const live = isLive(span);
-  const line = [live ? `Day ${Math.min(Math.max(1, dayNum(span)), 10)} of 10` : 'Not started', goals.length ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : '', fixed.length ? `${fixed.length} fixed` : '', questions.length ? `${questions.length} ${questions.length === 1 ? 'question' : 'questions'}` : ''].filter(Boolean).join(', ');
+  const line = [dayNum(span) < 1 ? startsIn(span) : live ? `Day ${Math.min(dayNum(span), 10)} of 10` : 'Not started', goals.length ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : '', fixed.length ? `${fixed.length} fixed` : '', questions.length ? `${questions.length} ${questions.length === 1 ? 'question' : 'questions'}` : ''].filter(Boolean).join(', ');
   const open = Boolean(ui.briefOpen);
   let body = '';
   if (open) {
@@ -2409,6 +2448,14 @@ function chatView() {
   return `<h1 class="sr">Chat with Deka</h1>${brief}<div class="chat" id="chat" role="log" data-span="${span.id}">${foldView(span)}${visibleMsgs(span).map(m => msgView(m)).join('')}</div>`;
 }
 
+// The brief on its own, for a new day while the rest of the chat stays as it is.
+function refreshBrief() {
+  const slot = $('briefSlot');
+  if (!slot || !S.current) return;
+  const b = briefView(S.current);
+  if (slot.innerHTML !== b) slot.innerHTML = b;
+}
+
 // Keeps the chat in place while things change, so a streaming reply is never redrawn.
 function refreshChat() {
   const box = $('chat');
@@ -2416,8 +2463,7 @@ function refreshChat() {
   if (!box || box.dataset.span !== span.id || ui.tab !== 'chat' || ui.sub) return false;
   if (!span.chat.length || (onlyRecap(span) && !ui.turn)) return false;
   if (box.querySelector('.chat-empty')) { box.innerHTML = ''; box.insertAdjacentHTML('beforebegin', '<h1 class="sr">Chat with Deka</h1>'); }
-  const slot = $('briefSlot');
-  if (slot) { const b = briefView(span); if (slot.innerHTML !== b) slot.innerHTML = b; }
+  refreshBrief();
   // The fold line first, then the messages that show, each in its place.
   const fold = foldView(span), f = $('fold');
   if (fold) { if (!f) box.insertAdjacentHTML('afterbegin', fold); else if (f.outerHTML !== fold) f.outerHTML = fold; } else if (f) f.remove();
@@ -2501,9 +2547,9 @@ function pastView() {
   h += '<ul class="list">' + S.spans.map((sp, i) => {
     const open = ui.openPast === sp.id;
     return `<li><button class="sum" data-a="open-past" data-id="${esc(sp.id)}" aria-expanded="${open}">
-      <span><span class="ttl">Deka ${S.spans.length - i}</span><span class="when">${spanRange(sp)}</span>${sp.endedDay ? `<span class="when">Ended on Day ${sp.endedDay}</span>` : ''}</span>
+      <span><span class="ttl">Deka ${S.spans.length - i}</span><span class="when">${spanRange(sp)}</span>${sp.endedDay != null ? `<span class="when">${sp.endedDay ? `Ended on Day ${sp.endedDay}` : 'Ended before it&nbsp;started'}</span>` : ''}</span>
       <span class="pct">${completion(sp)}<small style="font-size:.5em">%</small></span></button>
-      ${open ? `<div class="more fade">${sp.reflection ? `<p>${nb(sp.reflection)}</p>` : ''}${sp.review ? `<p class="read">${nb(sp.review)}</p>` : ''}${stripCompact(occSessions(sp), { sort: byGoal(sp), ended: sp.endedDay || 0 })}${goalRows(sp, { live: true })}
+      ${open ? `<div class="more fade">${sp.reflection ? `<p>${nb(sp.reflection)}</p>` : ''}${sp.review ? `<p class="read">${nb(sp.review)}</p>` : ''}${stripCompact(occSessions(sp), { sort: byGoal(sp), ended: cutShort(sp) ? sp.endedDay : 0 })}${goalRows(sp, { live: true })}
         <div class="actions">${sp.chat && sp.chat.length ? `<button class="btn" data-a="open-thread" data-id="${esc(sp.id)}">Read the chat</button>` : '<p class="quiet" style="padding:0">No chat for this&nbsp;deka.</p>'}</div></div>` : ''}</li>`;
   }).join('') + '</ul>';
   return h;
@@ -2529,7 +2575,7 @@ function profileView() {
   h += `<div class="seg theme-seg" role="group" aria-label="Theme" style="margin-top:24px">${THEMES.map(([v, l]) => `<button type="button" data-a="theme" data-v="${v}" aria-pressed="${now === v}">${l}</button>`).join('')}</div><ul class="list">`;
   h += `<li class="setting"><label for="checkinTime">Daily check in</label><input type="time" id="checkinTime" value="${esc(S.settings.checkin)}"></li>`;
   if (S.current) h += `<li class="setting"><label for="startDate">Deka started</label><input type="date" id="startDate" value="${S.current.start}"></li>`;
-  if (canEnd()) h += `<li class="setting"><span>Start a new deka</span><button class="link" data-a="new-deka">Start</button></li>`;
+  h += `<li class="setting"><span>Start a new deka</span><button class="link" data-a="new-deka">Start</button></li>`;
   h += `<li class="setting"><span>Export my data</span><button class="link" data-a="export">Download</button></li>
     <li class="setting"><span>Import from a file</span><button class="link" data-a="import">Choose file</button></li>`;
   if (S.current) h += `<li class="setting"><span>Discard this deka</span><button class="link danger" data-a="discard">Discard</button></li>`;
@@ -2679,7 +2725,7 @@ function renderSheet() {
   } else if (sh.kind === 'feedback') {
     body = feedbackSheet();
   } else if (sh.kind === 'more') {
-    body = `<ul class="menu"><li><button data-a="go-profile">Profile${I.chev}</button></li><li><button data-a="go-past">Past dekas${I.chev}</button></li>${canEnd() ? `<li><button data-a="new-deka">New deka${I.chev}</button></li>` : ''}</ul>`;
+    body = `<ul class="menu"><li><button data-a="go-profile">Profile${I.chev}</button></li><li><button data-a="go-past">Past dekas${I.chev}</button></li><li><button data-a="new-deka">New deka${I.chev}</button></li></ul>`;
   } else if (sh.kind === 'newdeka') {
     body = newDekaSheet(sh);
   } else if (sh.kind === 'health') {
@@ -3108,14 +3154,20 @@ async function startTurn(span, text, event, ask, user = null, opts = {}) {
         if (ev && data) onEvent(turn, ev, JSON.parse(data));
       }
     }
+    // The server always says done. A stream that ends without it was cut on the way.
+    if (!turn.done && !msg.error) throw new Error('cut');
   } catch (err) {
     clearTimeout(wakeTimer);
     // Undone while it was running: the deka it belonged to is gone.
     if (turn.dropped) return;
     if (err.status === 503) msg.errorKind = 'setup';
     msg.error = err.status === 401 ? 'Signed out. Sign in again.' : err.note ? err.note : err.status === 503 ? 'Deka is not set up yet.' : err.status === 429 ? 'Too many messages. Wait a few minutes.' : navigator.onLine === false ? 'You are offline.' : 'Deka did not answer.';
+    // Nothing came back at all, or it stopped partway: the connection. Anything else is by status.
+    if (!err.note && ![401, 429, 503].includes(err.status)) msg.category = !err.status ? 'cut' : [408, 504].includes(err.status) ? 'timed_out' : err.status === 413 ? 'too_large' : 'other';
     msg.retry = { text, event };
   }
+  // What arrived before it failed stays, marked as interrupted.
+  if (msg.category && msg.text.trim()) { msg.interrupted = true; msg.error = 'Interrupted.'; }
   turn.finished = true;
   if (!turn.pending) finishTurn();
 }
@@ -3123,8 +3175,8 @@ async function startTurn(span, text, event, ask, user = null, opts = {}) {
 function onEvent(turn, ev, data) {
   const { msg } = turn;
   if (ev === 'text') { msg.text += data.delta; turn.pending += data.delta; saveSoon(); return; }
-  if (ev === 'error') { msg.error = data.message; msg.retry = { text: turn.text, event: turn.event }; return; }
-  if (ev === 'done') return;
+  if (ev === 'error') { msg.error = data.message; if (data.category) { msg.category = data.category; msg.why = data.why; } msg.retry = { text: turn.text, event: turn.event }; return; }
+  if (ev === 'done') { turn.done = true; return; }
   // The server took an offer of a trim out of the reply, since no trim came with it: the reply
   // written again takes its place, typed on from where the two part.
   if (ev === 'replace') {
@@ -3334,31 +3386,44 @@ function confirmProposal(msg, card) {
   toast('Schedule updated.', () => { span.occurrences = before.o; card.status = 'open'; drop(); render(); });
 }
 
-/* Ending a deka early: a quick review or none, then a new deka from today with the goals they bring. */
+/* Starting a new deka, always possible: a running one ends first, with a quick review or none, then
+   a new deka begins today with the goals they bring. */
 
-const canEnd = () => isLive(S.current) && dayNum(S.current) >= 1 && dayNum(S.current) <= 9;
+// A deka on Days 1 to 10 has something to end and review. One that has not started, or the fresh
+// chat after one that ended, goes straight to the goals.
+const canEnd = () => isLive(S.current) && dayNum(S.current) >= 1 && dayNum(S.current) <= 10;
+// The fresh chat opened by closeStale, until something is in it.
+const justEnded = span => Boolean(span.checkin && span.checkin.after) && isBlank(span);
+// Whose goals can come along: the current deka's, or the last one's when this one has none.
+function goalSource() {
+  if (S.current && S.current.intentions.length) return S.current;
+  const last = S.spans.find(sp => S.current && S.current.checkin && sp.id === S.current.checkin.after) || S.spans[0];
+  return last && last.intentions.length ? last : null;
+}
 const onlyRecap = span => span.chat.length > 0 && span.chat.every(m => m.recap);
 function newDekaSheet(sh) {
   if (sh.step === 1) return `<p class="sheet-q">${nb('End this deka and start a new one?')}</p><div class="stack">
     <button class="btn primary block" data-a="nd-end" data-v="review">End with a quick review</button>
     <button class="btn block" data-a="nd-end" data-v="plain">Just start over</button>
     <button class="link" data-a="sheet-close">Cancel</button></div>`;
+  // With no goals anywhere yet, starting empty is the only choice there is.
+  const same = goalSource() ? `<button class="btn block" data-a="nd-goals" data-v="full">Same goals, full counts</button>
+    <button class="btn block" data-a="nd-goals" data-v="left">Same goals, only what's left</button>` : '';
   return `<p class="sheet-q">${nb('What comes with you?')}</p><div class="stack">
-    <button class="btn block" data-a="nd-goals" data-v="full">Same goals, full counts</button>
-    <button class="btn block" data-a="nd-goals" data-v="left">Same goals, only what's left</button>
+    ${same}
     <button class="btn block" data-a="nd-goals" data-v="empty">Start empty</button>
-    <button class="link" data-a="nd-back">Back</button></div>`;
+    ${sh.skip ? '<button class="link" data-a="sheet-close">Cancel</button>' : '<button class="link" data-a="nd-back">Back</button>'}</div>`;
 }
 function endDeka(review, choice) {
-  const old = S.current;
-  if (!canEnd() || ui.turn) return;
+  stopTurn();
+  const old = chatSpan();
   // Everything as it was, for Undo.
   const before = clone({ current: S.current, next: S.next, spans: S.spans });
-  const day = dayNum(old);
+  const running = canEnd(), day = running ? dayNum(old) : 0;
   ui.sheet = null;
   go('chat'); toBottom();
   const begin = skipped => beginDeka(old, day, choice, before, skipped);
-  if (!review) { begin(); return; }
+  if (!review || !running) { begin(); return; }
   startTurn(old, null, { kind: 'early_review', day }, null, null, { then: t => {
     // With no review, the deka still ends; a failed one is not kept, and the new chat offers it again.
     if (!t.msg.error) { begin(); return; }
@@ -3366,17 +3431,29 @@ function endDeka(review, choice) {
     begin(navigator.onLine === false ? 'offline' : 'error');
   } });
 }
+// A reply on its way stops when a new deka starts. What had arrived stays, marked as interrupted.
+function stopTurn() {
+  const t = ui.turn;
+  if (!t) return;
+  t.dropped = true; clearInterval(t.timer); t.ctrl.abort(); ui.turn = null;
+  t.msg.text = t.msg.text.trim();
+  if (t.msg.text || t.msg.cards.length) t.msg.interrupted = true;
+  else t.span.chat = t.span.chat.filter(m => m !== t.msg);
+  // A Day 10 review that never finished opens again if this is undone.
+  if (t.event && t.event.kind === 'review') delete t.span.reviewOpened;
+}
 // The goals they bring: all of them, only what is left of each, or none.
 function carried(old, choice) {
-  if (choice === 'empty') return [];
+  if (choice === 'empty' || !old) return [];
   return old.intentions.map(g => ({ ...clone(g), target: choice === 'left' ? g.target - doneOf(old, g.id) : g.target })).filter(g => g.target > 0);
 }
 function beginDeka(old, day, choice, before, skipped = null) {
-  Object.assign(old, { status: 'done', closed: todayIso(), endedDay: day });
-  S.spans.unshift(old);
+  const from = goalSource();
+  // An empty deka has nothing to keep; any other goes to Past dekas.
+  if (!isBlank(old)) { Object.assign(old, { status: 'done', closed: todayIso(), endedDay: day }); S.spans.unshift(old); }
   S.next = null;
   const span = S.current = newSpan(todayIso());
-  span.intentions = carried(old, choice);
+  span.intentions = carried(from, choice);
   if (old.review) span.chat.push({ id: uid(), role: 'deka', text: old.review, ts: Date.now(), cards: [], recap: true, auto: true });
   else if (skipped) span.chat.push({ id: uid(), role: 'deka', text: '', ts: Date.now(), cards: [], recap: true, auto: true, skipped, span: old.id });
   ui.cardOpen = null;
@@ -3399,12 +3476,32 @@ function reviewAgain(note) {
     save(); refreshMsgs();
   } });
 }
+// A deka whose ten days have all passed ends by itself, on its last day, and a fresh chat opens.
+// Returns whether anything changed.
+function closeStale() {
+  const old = S.current;
+  if (!isStale(old) || ui.turn || (document.activeElement && document.activeElement.id === 'startDate')) return false;
+  // Nothing in it: it moves to today and stays the fresh chat it was.
+  if (isBlank(old)) { old.start = todayIso(); saveSoon(); return true; }
+  const ran = old.occurrences.some(o => o.done);
+  Object.assign(old, { status: 'done', closed: addDays(old.start, 9), endedDay: ran ? 10 : 0 });
+  S.spans.unshift(old);
+  S.next = null;
+  const span = S.current = newSpan(todayIso());
+  // The same id on every device, so two devices closing one deka open one fresh chat between them.
+  if (!spanById(`${old.id}n`)) span.id = `${old.id}n`;
+  span.checkin = { after: old.id };
+  ui.cardOpen = null; ui.sheet = null;
+  save();
+  return true;
+}
 function undoDeka(before) {
   const t = ui.turn;
   if (t) { t.dropped = true; clearInterval(t.timer); t.ctrl.abort(); ui.turn = null; }
   S.current = before.current; S.next = before.next; S.spans = before.spans;
   save();
   go('chat'); toBottom();
+  maybeReview();
 }
 
 function closeCurrent() {
@@ -3461,7 +3558,7 @@ function maybeCheckin() {
 // On Day 10 the review opens in the chat by itself.
 function maybeReview() {
   const cur = S.current;
-  if (!isLive(cur) || dayNum(cur) < 10 || cur.reviewOpened || ui.turn || !signedIn() || navigator.onLine === false) return;
+  if (!isLive(cur) || dayNum(cur) !== 10 || cur.reviewOpened || ui.turn || !signedIn() || navigator.onLine === false) return;
   cur.reviewOpened = todayIso();
   if (!S.next) S.next = newSpan(nextStart());
   startTurn(cur, null, { kind: 'review' }, null);
@@ -3639,7 +3736,7 @@ document.addEventListener('click', e => {
     case 'go-chat': go('chat'); break;
     case 'more': ui.sheet = { kind: 'more' }; renderSheet(); focusSheet(); break;
     case 'go-past': ui.sheet = null; openSub('past'); break;
-    case 'new-deka': if (canEnd() && !ui.turn) { ui.sheet = { kind: 'newdeka', step: 1 }; renderSheet(); focusSheet(); } break;
+    case 'new-deka': { const skip = !canEnd(); ui.sheet = { kind: 'newdeka', step: skip ? 2 : 1, skip }; renderSheet(); focusSheet(); break; }
     case 'nd-end': ui.sheet.review = el.dataset.v === 'review'; ui.sheet.step = 2; renderSheet(); focusSheet(); break;
     case 'nd-back': ui.sheet.step = 1; renderSheet(); focusSheet(); break;
     case 'nd-goals': endDeka(ui.sheet.review, el.dataset.v); break;
@@ -3719,6 +3816,7 @@ document.addEventListener('click', e => {
     }
     case 'retry': retryReply(chatSpan().chat.find(m => m.id === el.dataset.m), { failed: true }); break;
     case 'setup-details': setupDetails(); break;
+    case 'why': { const id = el.dataset.m; if (ui.why.has(id)) ui.why.delete(id); else ui.why.add(id); refreshChat() || render(); document.querySelector(`[data-a="why"][data-m="${id}"]`)?.focus({ preventScroll: true }); break; }
     case 'brief': ui.briefOpen = !ui.briefOpen; refreshChat() || render(); break;
     case 'fold': { const sp = chatSpan(); ui.unfold = ui.unfold === sp.id ? null : sp.id; refreshChat() || render(); break; }
     case 'card-toggle': { const k = el.dataset.k; if (ui.openCards.has(k)) ui.openCards.delete(k); else ui.openCards.add(k); refreshChat() || render(); break; }
@@ -4117,6 +4215,7 @@ function importData(file) {
         const keep = { owner: S.owner, profile: S.profile };
         S = migrate(d);
         Object.assign(S, keep);
+        closeStale();
         applyTheme();
         go('chat'); toast('Imported.');
       } catch { render(); toast('That file is not a Deka export.'); }
@@ -4143,27 +4242,47 @@ async function boot() {
     return;
   }
   if (!cfg) await loadConfig(); else loadConfig();
+  if (navigator.onLine === false) closeStale();
   maybeCheckin();
-  // Draw from this device's copy at once. A device with nothing on it yet waits a moment for the account.
-  ui.checking = !S.owner || (!S.settings.theme && !S.spans.length && !(S.current && S.current.intentions.length));
+  // Draw from this device's copy at once. A device with nothing on it yet waits a moment for the account,
+  // and so does one whose deka has run out, since another device may have moved on already.
+  const stale = isStale(S.current);
+  ui.checking = stale || !S.owner || (!S.settings.theme && !S.spans.length && !(S.current && S.current.intentions.length));
   const slow = ui.checking && setTimeout(() => { if (ui.checking) { ui.slow = true; render(); } }, 400);
-  const settle = () => { if (!ui.checking) return; clearTimeout(slow); ui.checking = false; ui.slow = false; render(); if (ui.tab === 'chat') toBottom(); };
+  const settle = () => { if (!ui.checking) return; closeStale(); clearTimeout(slow); ui.checking = false; ui.slow = false; render(); if (ui.tab === 'chat') toBottom(); };
   render();
   if (ui.tab === 'chat') toBottom();
+  if (stale) setTimeout(settle, STALE_WAIT);
   bootAccount().then(() => { settle(); flushQueue(); maybeReview(); }).catch(settle);
   wake().catch(() => {});
 }
 
+// How long a deka that has run out waits for the account's copy before it closes here.
+const STALE_WAIT = 4000;
+// A new day may have come: the brief follows today's date, and a deka that has run out closes.
+function newDay() {
+  if (!signedIn() || ui.checking) return;
+  refreshBrief();
+  if (!isStale(S.current) || ui.turn) return;
+  if (navigator.onLine === false) { if (closeStale()) render(); return; }
+  ui.checking = true; ui.sheet = null; render();
+  const settle = () => { if (!ui.checking) return; closeStale(); ui.checking = false; render(); };
+  setTimeout(settle, STALE_WAIT);
+  syncNow().then(settle, settle);
+}
+window.addEventListener('focus', newDay);
+window.addEventListener('pageshow', newDay);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  if (signedIn()) syncNow();
+  newDay();
+  if (signedIn() && !ui.checking) syncNow();
   const before = S.current && S.current.chat.length;
   maybeCheckin();
   if (!document.activeElement?.matches('textarea, input') && !ui.sheet && !ui.turn) render();
   else if (S.current && S.current.chat.length !== before) refreshChat();
   maybeReview();
 });
-setInterval(() => { if (!document.hidden && !ui.turn) { const n = S.current && S.current.chat.length; maybeCheckin(); if (S.current && S.current.chat.length !== n) { refreshChat() || render(); if (nearBottom()) toBottom(true); } } }, 60000);
+setInterval(() => { if (!document.hidden && !ui.turn) { newDay(); const n = S.current && S.current.chat.length; maybeCheckin(); if (S.current && S.current.chat.length !== n) { refreshChat() || render(); if (nearBottom()) toBottom(true); } } }, 60000);
 
 boot();
 

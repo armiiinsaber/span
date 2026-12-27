@@ -11,12 +11,16 @@ const { verifyToken } = require('./lib/auth');
 const { createDb, allowTurn } = require('./lib/db');
 const { createStorage } = require('./lib/storage');
 const { costOf } = require('./lib/plans');
+const { classify, failureLine, WHY } = require('./lib/failure');
 const { checkKeys } = require('./lib/keys');
 const { createHealth, failingLine } = require('./lib/health');
 
 const PORT = process.env.PORT || 3000;
 // Hard limits, checked before any call to Claude.
 const MAX_MESSAGE = 2000;
+// A turn stops itself just before Vercel would stop the function (maxDuration in vercel.json), so
+// the app hears that it timed out instead of losing the stream.
+const TURN_MS = 110 * 1000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 // Everything Supabase, from the environment. The new key names come first, the legacy ones after.
@@ -55,7 +59,7 @@ function limiter({ windowMs, max }) {
 
 // chatPerTenMinutes: the per address limit on chat, lowered or raised in tests.
 // anthropicKey and databaseUrl are read only by the setup check.
-function createApp({ client, supabase = SUPABASE, db = createDb(process.env.DATABASE_URL), storage = createStorage(supabase), fetch: fetchImpl = fetch, chatPerTenMinutes = 40,
+function createApp({ client, supabase = SUPABASE, db = createDb(process.env.DATABASE_URL), storage = createStorage(supabase), fetch: fetchImpl = fetch, chatPerTenMinutes = 40, turnMs = TURN_MS,
   anthropicKey = process.env.ANTHROPIC_API_KEY || '', databaseUrl = process.env.DATABASE_URL || '', names = NAMES } = {}) {
   const app = express();
   const health = createHealth({ anthropicKey, client, url: supabase.url, publicKey: supabase.anonKey, secretKey: supabase.serviceKey, databaseUrl, names });
@@ -150,17 +154,23 @@ function createApp({ client, supabase = SUPABASE, db = createDb(process.env.DATA
     const send = (event, data) => { if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
     const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15000);
     const abort = new AbortController();
-    res.on('close', () => { if (!res.writableFinished) abort.abort(); });
+    let left = false, timedOut = false;
+    res.on('close', () => { if (!res.writableFinished) { left = true; abort.abort(); } });
+    const deadline = setTimeout(() => { timedOut = true; abort.abort(); }, turnMs);
     const stats = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 };
     try {
       await runChat(client, body, send, { signal: abort.signal, log: msg => console.log(`[chat] ${msg}`), stats });
     } catch (err) {
-      if (!abort.signal.aborted) {
-        console.error('[chat] API error', err.status || '', err.message);
-        send('error', { message: err.status === 429 ? 'Deka is busy. Try again soon.' : 'Deka did not answer.' });
+      // The app's own connection closed before the reply was finished: nobody is left to tell.
+      if (left) console.error('[chat] cut, the app disconnected');
+      else {
+        const category = classify(err, { timedOut });
+        console.error(failureLine(category, err));
+        send('error', { message: category === 'rate_limited' ? 'Deka is busy. Try again soon.' : 'Deka did not answer.', category, why: WHY[category] });
       }
     } finally {
       clearInterval(ping);
+      clearTimeout(deadline);
       send('done', {});
       // The turn is counted before the response ends, so the next request always sees it.
       const kind = body.event && body.event.kind ? body.event.kind : 'chat';
