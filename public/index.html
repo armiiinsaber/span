@@ -85,7 +85,11 @@ try {
   --tabs-h: 62px;
   /* The tab bar floats just above the home indicator; its top edge is where other floating layers start. */
   --tabs-top: calc(max(10px, var(--safe-b) - 6px) + var(--tabs-h));
-  --kb: 0px;
+  /* The keyboard, moved a frame at a time by the script: its height so far, how open it is from 0 to 1,
+     and the part of it the chat behind the composer has to make room for. */
+  --kb: 0px; --open: 0; --shell-kb: 0px; --shell-top: 0px;
+  /* The tab bar's place gives way in the first half of the ride, so what sits on it never dips. */
+  --seat: min(1, 2 - 2 * var(--open));
   --dock-h: 0px;
   --tap: 44px;
   --on-green: #141310;
@@ -162,7 +166,7 @@ body {
   -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: default;
 }
-.scroller { position: absolute; inset: 0; overflow-x: clip; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.scroller { position: absolute; inset: var(--shell-top) 0 var(--shell-kb); overflow-anchor: none; overflow-x: clip; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .say, .bubble .bt, .read { -webkit-user-select: text; user-select: text; }
 /* Every field selects, shows the caret and takes suggestions, whatever its ancestors say. */
 input, textarea, [contenteditable] { -webkit-user-select: text !important; user-select: text !important; -webkit-touch-callout: default; cursor: auto; }
@@ -214,7 +218,7 @@ button { cursor: pointer; touch-action: manipulation; background: none; border: 
    and the blur reaches down over the header. This strip gives it the page color to read instead,
    only as tall as the status bar and never over the header. Its soft edge shows only once content
    has scrolled up under it. */
-.top-edge { position: fixed; top: 0; left: 0; right: 0; z-index: 45; height: max(1px, var(--safe-t)); background: var(--paper); pointer-events: none; }
+.top-edge { position: fixed; top: var(--shell-top); left: 0; right: 0; z-index: 45; height: max(1px, var(--safe-t)); background: var(--paper); pointer-events: none; }
 .top-edge::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 6px; background: linear-gradient(var(--paper), transparent); opacity: 0; transition: opacity .2s var(--ease); }
 .top-edge.on::after { opacity: 1; }
 
@@ -241,12 +245,12 @@ button.strip10:active { background: var(--press); }
 /* Main */
 main {
   max-width: 620px; margin: 0 auto;
-  padding: 8px var(--pad-r) calc(var(--tabs-top) + var(--dock-h) + 40px) var(--pad-l);
+  padding: 8px var(--pad-r) calc(max(var(--shell-kb), var(--tabs-top) * var(--seat)) - var(--shell-kb) + var(--dock-h) + 16px + 24px * var(--seat)) var(--pad-l);
 }
 main:focus { outline: none; }
 body.no-tabs main { padding-bottom: calc(var(--safe-b) + 40px); }
 /* While a toast is up, the page makes room so it never covers the newest card. */
-body.toasting main { padding-bottom: calc(var(--tabs-top) + var(--dock-h) + 108px); }
+body.toasting main { padding-bottom: calc(max(var(--shell-kb), var(--tabs-top) * var(--seat)) - var(--shell-kb) + var(--dock-h) + 84px + 24px * var(--seat)); }
 
 .eyebrow { font-size: var(--t-footnote); font-weight: 600; color: var(--ink-soft); }
 .head { text-align: center; margin: 16px 0 28px; }
@@ -286,7 +290,7 @@ body.toasting main { padding-bottom: calc(var(--tabs-top) + var(--dock-h) + 108p
 .actions { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 24px; }
 
 /* Chat */
-.chat { display: flex; flex-direction: column; gap: 18px; padding-top: 8px; }
+.chat { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 18px; padding-top: 8px; }
 .msg { max-width: 100%; }
 .msg.user { align-self: flex-end; max-width: 82%; }
 .bubble {
@@ -296,10 +300,16 @@ body.toasting main { padding-bottom: calc(var(--tabs-top) + var(--dock-h) + 108p
 .msg-state { margin-top: 4px; font-size: var(--t-caption1); color: var(--ink-soft); text-align: right; }
 .msg.deka { align-self: stretch; }
 .say { font-size: var(--t-body); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; margin: 0; }
-.say .waking { color: var(--ink-soft); font-size: var(--t-subhead); margin-left: 6px; }
+/* Waiting for the first word: the living mark at the height of a line, and what Deka is doing. The
+   words then start on the same line, and the mark shrinks to follow them. */
+.say .mk { transition: width .25s var(--ease), height .25s var(--ease), opacity .5s var(--ease); }
+.say.wait { display: flex; align-items: center; gap: 10px; height: 1.55em; }
+.say.wait .mk { width: 1.55em; height: 1.55em; margin: 0; top: 0; }
+.stage { color: var(--ink-soft); font-size: var(--t-subhead); white-space: nowrap; }
 /* The brief: pinned under the status bar, one quiet line until tapped. */
-.brief-slot { position: sticky; top: calc(var(--safe-t) + 6px); z-index: 6; margin: 0 0 10px; }
-.brief-slot:empty { display: none; }
+.brief-slot { position: sticky; top: calc(var(--safe-t) + 6px); z-index: 6; margin: 0 0 10px; min-height: calc(var(--tap) + 2px); }
+/* Its place is kept from the start of a deka, so the thread never moves when the brief comes in. */
+.brief-slot:empty { pointer-events: none; }
 .brief { border-radius: 18px; box-shadow: var(--glass-shine), var(--glass-shadow); overflow: hidden; }
 /* Open, it holds a list: solid, so the thread never shows through. */
 .brief.open { background: var(--surface); }
@@ -348,12 +358,14 @@ body.toasting main { padding-bottom: calc(var(--tabs-top) + var(--dock-h) + 108p
    up they stay in view, centred in what is left, and shrink if that is tight. */
 .chat-empty.float {
   position: fixed; left: var(--pad-l); right: var(--pad-r); z-index: 1; padding: 0;
-  top: calc(var(--safe-t) + var(--tap) + 16px);
-  bottom: calc(var(--tabs-top) + var(--dock-h) + 8px);
+  top: calc(var(--shell-top) + var(--safe-t) + var(--tap) + 16px);
+  bottom: calc(max(var(--kb), var(--tabs-top) * var(--seat)) + var(--dock-h) + 8px);
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   container-type: size; pointer-events: none;
 }
-body.kb .chat-empty.float { top: calc(var(--vv-top) + 12px); bottom: calc(var(--kb) + var(--dock-h)); transition: top .25s var(--ease), bottom .25s var(--ease); }
+/* After the first message it fades where it was, behind the thread, and takes no space. */
+.chat-empty.leaving { position: fixed; z-index: 0; margin: 0; pointer-events: none; animation: leave .2s cubic-bezier(0, 0, .2, 1) both; }
+@keyframes leave { to { opacity: 0; } }
 .chat-empty.float .mk { width: min(48px, 22cqh); height: min(48px, 22cqh); margin-bottom: min(18px, 6cqh); }
 .chat-empty.float .display { font-size: min(var(--t-title1), 13cqh); max-width: 16ch; }
 /* After a deka that ended by itself: the large mark, one quiet line and a button to go on. */
@@ -545,6 +557,19 @@ button.goal:active { background: var(--press); }
 .load b { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
 .load em { position: absolute; top: 12px; transform: translateX(-50%); font-style: normal; font-size: var(--t-caption2); color: var(--ink-soft); white-space: nowrap; }
 .goals-card .row { margin-top: 14px; }
+/* A card on its way: its frame in place, with pale rows where the real ones will come. */
+.card { --pale: color-mix(in srgb, var(--ink) 9%, transparent); }
+.ph { pointer-events: none; }
+.ph .s, .s.ph { background: var(--pale); }
+.bar-ph { display: inline-block; height: .6em; border-radius: 4px; background: var(--pale); vertical-align: middle; }
+.ph .bar-ph, .s.ph, .ph .s, .card .ph-row { animation: calm 1.6s ease-in-out infinite alternate; }
+@keyframes calm { from { opacity: 1; } to { opacity: .5; } }
+.card .ph-row .btn { background: var(--pale); }
+.meter.ph .ml { color: var(--ink-soft); }
+.meter.ph .load b, .meter.ph .load em { opacity: 0; }
+.load b, .load em { transition: opacity .4s var(--ease) .3s; }
+.load i { transition: width .7s var(--ease) .25s; }
+.dots i { transition: background .4s var(--ease), box-shadow .4s var(--ease), opacity .4s var(--ease); }
 .goals-card.fresh .gr { animation: row-in .28s var(--ease) both; animation-delay: calc(var(--i) * 45ms); }
 .goals-card.fresh .dots i.cut { animation: cut-out .6s var(--ease) both; animation-delay: calc(var(--i) * 45ms + .35s); }
 @keyframes row-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -645,13 +670,14 @@ input:autofill, input:autofill:hover, input:autofill:focus, input:autofill:activ
 /* Composer: floats above the tabs, and above the keyboard while typing */
 .dock {
   position: fixed; z-index: 25; left: var(--pad-l); right: var(--pad-r);
-  bottom: calc(var(--tabs-top) + 8px);
+  bottom: max(var(--kb), (var(--tabs-top) + 8px) * var(--seat));
   max-width: 620px; margin: 0 auto;
   border-radius: 26px; padding: 4px;
   box-shadow: var(--glass-shine), var(--glass-shadow);
+  transition: left .28s var(--ease), right .28s var(--ease), padding .28s var(--ease), border-radius .28s var(--ease), background .2s var(--ease);
 }
 /* With the keyboard up the composer meets it: full width, rounded on top, flush on its edge. */
-body.kb .dock { bottom: var(--kb); left: 0; right: 0; max-width: none; border-radius: 26px 26px 0 0; border-bottom: 0; padding: 4px calc(8px + var(--safe-r)) 4px calc(8px + var(--safe-l)); }
+body.kb .dock { left: 0; right: 0; max-width: none; border-radius: 26px 26px 0 0; border-bottom: 0; padding: 4px calc(8px + var(--safe-r)) 4px calc(8px + var(--safe-l)); }
 /* With the keyboard up the composer is part of the keyboard: the iOS keyboard's own surface, no
    glass, a hairline on top and nothing at the bottom. Its surface carries on down under the form
    accessory bar and the keyboard, taller than both together, so there is no bottom edge and the
@@ -663,7 +689,7 @@ body.kb .dock {
 }
 body.kb .dock::after {
   content: ''; position: absolute; left: 0; right: 0; top: 100%;
-  height: 1400px; height: max(100lvh, 1400px); background: var(--keyboard); pointer-events: none;
+  height: 1400px; height: max(100lvh, 1400px); background: var(--keyboard); pointer-events: none; animation: fade .2s ease-out both;
 }
 /* One card, like Claude: the text on top, growing with it, and a row of buttons under it. */
 .dock-in { display: flex; flex-direction: column; }
@@ -745,7 +771,7 @@ nav.tabs button[aria-current="page"] { background: color-mix(in srgb, var(--pape
 /* Toast */
 .toast {
   position: fixed; z-index: 40; left: var(--pad-l); right: var(--pad-r);
-  bottom: calc(var(--tabs-top) + var(--dock-h) + 16px);
+  bottom: calc(max(var(--kb), var(--tabs-top) * var(--seat)) + var(--dock-h) + 16px);
   max-width: 588px; margin: 0 auto;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   min-height: 52px; padding: 4px 6px 4px 20px; border-radius: 26px;
@@ -1439,7 +1465,6 @@ const ui = {
   thread: null,
   scroll: {},
   auth: null,       // the sign in screens, while signed out
-  awake: false,
   sheet: null,
   openPast: null,
   pop: null,
@@ -1583,6 +1608,15 @@ function latestTrim(span) {
   for (const m of [...(span.chat || [])].reverse()) for (const c of [...(m.cards || [])].reverse()) if (c.type === 'goals' && c.trim) return c;
   return null;
 }
+const PH_ROW = '<div class="row ph-row ph" aria-hidden="true"><span class="btn"></span><span class="btn"></span></div>';
+const phRows = n => Array.from({ length: Math.max(0, n) }, (_, k) => `<li class="gr ph${k % 2 ? ' gap' : ''}" data-k="ph${k}" aria-hidden="true"><span class="s"></span><span class="gname"><i class="bar-ph" style="width:${[46, 34, 52, 40][k % 4]}%"></i></span><span></span></li>`).join('');
+// The frame of a plan on its way: ten days, as many pale sessions as a full day is likely to hold.
+function planFrame(frame, turn) {
+  const col = d => `<div class="col"><span class="dn">${d}</span>${d === 10 ? '<span class="rvdot"></span>' : '<span class="s ph"></span>'.repeat(frame.deep)}</div>`;
+  return `<div class="card proposal" aria-hidden="true"><span class="eyebrow">${esc(stageText(turn, 'schedule'))}</span>
+      <div class="strip10">${Array.from({ length: 10 }, (_, i) => col(i + 1)).join('')}</div>
+      <p class="summary ph"><i class="bar-ph" style="width:58%"></i></p>${PH_ROW}</div>`;
+}
 function goalsCard(msg, card, i, readonly) {
   const choice = card.trim && card.trim.choice;
   const open = card.trim && !choice && !readonly && latestTrim(chatSpan()) === card;
@@ -1592,11 +1626,12 @@ function goalsCard(msg, card, i, readonly) {
   const rows = card.rows.slice().sort((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
   const cspan = spanFor(card.target) || chatSpan();
   const lis = rows.map((r, k) => {
+    const key = `${esc(r.id)}`;
     const t = trims.get(r.id);
     const gap = k > 0 && rows[k - 1].category !== r.category ? ' gap' : '';
-    if (r.op === 'remove') return `<li class="gr removed${gap}" style="--i:${k}">${sIcon(r)}<span class="gname">${nb(r.name)}</span><span class="gc"><span></span><span class="num">Removed</span></span></li>`;
+    if (r.op === 'remove') return `<li class="gr removed${gap}" data-k="${key}" style="--i:${k}">${sIcon(r)}<span class="gname">${nb(r.name)}</span><span class="gc"><span></span><span class="num">Removed</span></span></li>`;
     // A fixed commitment shows its date and time in place of dots.
-    if (isFixed(r)) return `<li class="gr c-${r.category} fixed${gap}" style="--i:${k}">${sIcon(r, { cls: ' fixed' })}<span class="gname">${nb(r.name)}</span><span class="gwhen">${esc(whenOf(cspan, r))}</span></li>`;
+    if (isFixed(r)) return `<li class="gr c-${r.category} fixed${gap}" data-k="${key}" style="--i:${k}">${sIcon(r, { cls: ' fixed' })}<span class="gname">${nb(r.name)}</span><span class="gwhen">${esc(whenOf(cspan, r))}</span></li>`;
     const sub = timingNote(cspan, r);
     const tr = card.trim && card.trim.trims.find(x => x.goal_id === r.id);
     const count = t ? t.requested : used.has(r.id) ? used.get(r.id).suggested : tr ? tr.requested : r.target;
@@ -1606,11 +1641,12 @@ function goalsCard(msg, card, i, readonly) {
     const was = t ? t.requested : choice ? null : r.was;
     const num = count >= 9 && !t ? '' : was != null && was !== keep ? `<span class="was">${was}</span>&thinsp;→&thinsp;${keep}` : `${keep}`;
     const said = count >= 9 && !t ? 'daily' : was != null && was !== keep ? `${was}, suggested ${keep}` : `${keep}`;
-    return `<li class="gr c-${r.category}${gap}" style="--i:${k}">${sIcon(r)}<span class="gname">${nb(r.name)}${sub ? `<small class="gsub">${esc(sub)}</small>` : ''}</span>
+    return `<li class="gr c-${r.category}${gap}" data-k="${key}" style="--i:${k}">${sIcon(r)}<span class="gname">${nb(r.name)}${sub ? `<small class="gsub">${esc(sub)}</small>` : ''}</span>
       <span class="gc"><span class="dots" aria-hidden="true">${dots}</span><span class="num" aria-hidden="true">${num}</span><span class="sr">, ${said}</span></span></li>`;
-  }).join('');
+  }).join('') + (card.frame ? phRows(card.frame.rows - rows.length) : '');
   let meter = '';
-  if (card.load) {
+  if (card.frame) meter = `<div class="meter ph"><div class="mt"><span class="ml">${esc(stageText(ui.turn, card.frame.step))}</span><span class="mv"></span></div><div class="load" aria-hidden="true"><i class="req" style="width:0%"></i><b style="left:${(COMFY / 6 * 100).toFixed(1)}%"></b><em style="left:${(COMFY / 6 * 100).toFixed(1)}%">Comfortable</em></div></div>`;
+  else if (card.load) {
     const req = choice === 'use' && card.load.sug != null ? card.load.sug : card.load.req;
     const sug = choice ? null : card.load.sug;
     const pct = n => Math.min(100, (n / 6) * 100).toFixed(1);
@@ -1619,7 +1655,9 @@ function goalsCard(msg, card, i, readonly) {
       <div class="load${sug != null ? ' trimmed' : ''}" aria-hidden="true"><i class="req" style="width:${pct(req)}%"></i>${sug != null ? `<i class="sug" style="width:${pct(sug)}%"></i>` : ''}<b style="left:${pct(COMFY)}%"></b><em style="left:${pct(COMFY)}%">Comfortable</em></div></div>`;
   }
   let actions = '';
-  if (choice) actions = `<div class="state">${choice === 'use' ? 'Trim applied' : 'Kept your numbers'}</div>`;
+  // A trim on its way keeps the place of its two buttons.
+  if (!choice && !open && (card.frame ? card.frame.trim : card.trimming)) actions = PH_ROW;
+  else if (choice) actions = `<div class="state">${choice === 'use' ? 'Trim applied' : 'Kept your numbers'}</div>`;
   else if (open) actions = `<div class="row"><button class="btn primary" data-a="trim-use" data-m="${msg.id}" data-c="${i}">Use suggestion</button><button class="btn" data-a="trim-keep" data-m="${msg.id}" data-c="${i}">Keep mine</button></div>`;
   const inactive = card.trim && !choice && !open && !readonly;
   return `<div class="card goals-card${card.fresh ? ' fresh' : ''}${inactive ? ' quiet' : ''}">${meter}<ul class="gt" aria-label="Goals">${lis}</ul>${actions}</div>`;
@@ -1904,7 +1942,7 @@ async function afterSignIn() {
   ui.checking = true; ui.slow = true; render();
   await bootAccount();
   ui.checking = false; ui.slow = false;
-  ui.awake = false;
+  wokeAt = 0;
   render();
   if (ui.tab === 'chat') toBottom();
 }
@@ -2061,7 +2099,7 @@ function msgView(msg, { readonly = false } = {}) {
   const text = live ? ui.turn.shown : msg.text;
   const cards = (msg.cards || []).map((c, i) => cardView(msg, c, i, readonly)).join('');
   const err = msg.error && !readonly ? errorView(msg) : msg.interrupted ? '<div class="msg-error"><span>Interrupted.</span></div>' : '';
-  return `<div class="msg deka" id="m-${msg.id}"${live ? ' aria-busy="true"' : ''}><p class="say"><span class="t">${paragraphs(text)}</span>${live ? `${mark('inline', true)}<span class="waking" hidden>Waking up</span><span class="sr">Deka is thinking</span>` : ''}</p><div class="cards">${cards}</div>${err}${live ? '' : actsView(msg, readonly)}</div>`;
+  return `<div class="msg deka" id="m-${msg.id}"${live ? ' aria-busy="true"' : ''}><p class="say${live && !text ? ' wait' : ''}"><span class="t">${paragraphs(text)}</span>${live ? `${mark('inline', true)}<span class="stage" aria-hidden="true">${text ? '' : esc(stageText(ui.turn))}</span><span class="sr">Deka is thinking</span>` : ''}</p><div class="cards">${cards}</div>${err}${live ? '' : actsView(msg, readonly)}</div>`;
 }
 
 // Why a turn failed. The server sends the sentence with its category (lib/failure.js); these are for
@@ -2411,6 +2449,8 @@ function sweepFiles() {
 
 /* The brief: pinned at the top of the chat, one line until tapped. Goals and fixed commitments come
    from the goals themselves; the rules and open questions are what Deka keeps with update_brief. */
+// A plan not confirmed yet starts today, so it is on day 1 until something on it is done.
+const briefDay = span => (isLive(span) || span.occurrences.some(o => o.done) ? Math.min(dayNum(span), 10) : 1);
 function briefView(span) {
   const goals = span.intentions.filter(g => !isFixed(g));
   const fixed = span.intentions.filter(isFixed).sort((a, b) => a.day - b.day);
@@ -2418,7 +2458,7 @@ function briefView(span) {
   const rules = b.rules || [], questions = b.questions || [];
   if (!goals.length && !fixed.length && !rules.length && !questions.length) return '';
   const live = isLive(span);
-  const line = [dayNum(span) < 1 ? startsIn(span) : live ? `Day ${Math.min(dayNum(span), 10)} of 10` : 'Not started', goals.length ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : '', fixed.length ? `${fixed.length} fixed` : '', questions.length ? `${questions.length} ${questions.length === 1 ? 'question' : 'questions'}` : ''].filter(Boolean).join(', ');
+  const line = [dayNum(span) < 1 ? startsIn(span) : `Day ${briefDay(span)} of 10`, goals.length ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : '', fixed.length ? `${fixed.length} fixed` : '', questions.length ? `${questions.length} ${questions.length === 1 ? 'question' : 'questions'}` : ''].filter(Boolean).join(', ');
   const open = Boolean(ui.briefOpen);
   let body = '';
   if (open) {
@@ -2453,16 +2493,122 @@ function refreshBrief() {
   const slot = $('briefSlot');
   if (!slot || !S.current) return;
   const b = briefView(S.current);
-  if (slot.innerHTML !== b) slot.innerHTML = b;
+  // Compared with what was last drawn, so an unchanged brief is never drawn again.
+  if ((slot.drawn ?? slot.innerHTML) === b) return;
+  const first = !slot.firstElementChild;
+  slot.innerHTML = slot.drawn = b;
+  if (first && b && !calm()) slot.firstElementChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350, easing: 'ease-out' });
 }
 
 // Keeps the chat in place while things change, so a streaming reply is never redrawn.
+/* Redrawing in place. What a card already shows stays the same element and only what is new comes in,
+   so nothing blinks, and a row that has to move slides to its place. */
+function morph(from, to, fresh) {
+  if (from.nodeType !== to.nodeType || from.nodeName !== to.nodeName) { from.replaceWith(to); if (to.nodeType === 1) fresh.push(to); return to; }
+  if (from.nodeType !== 1) { if (from.data !== to.data) from.data = to.data; return from; }
+  for (const a of [...from.attributes]) if (!to.hasAttribute(a.name)) from.removeAttribute(a.name);
+  for (const a of to.attributes) if (from.getAttribute(a.name) !== a.value) from.setAttribute(a.name, a.value);
+  const keyed = new Map([...from.children].filter(c => c.dataset && c.dataset.k).map(c => [c.dataset.k, c]));
+  let at = from.firstChild;
+  for (const n of [...to.childNodes]) {
+    const k = n.nodeType === 1 && n.dataset && n.dataset.k;
+    let old = k ? keyed.get(k) : at;
+    // Without a key it is matched by place, never with a keyed one.
+    if (!k && old && old.nodeType === 1 && old.dataset && old.dataset.k) old = null;
+    if (!old) { from.insertBefore(n, at); if (n.nodeType === 1) fresh.push(n); continue; }
+    if (old !== at) from.insertBefore(old, at);
+    const kept = morph(old, n, fresh);
+    keyed.delete(k);
+    at = kept.nextSibling;
+  }
+  while (at) { const next = at.nextSibling; at.remove(); at = next; }
+  return from;
+}
+// Eases a card between two heights, so a change in it never makes the page jump.
+function easeHeight(el, was) {
+  const running = el.easing; if (running) running.cancel();
+  const now = el.offsetHeight;
+  if (calm() || Math.abs(now - was) < 2) return;
+  const a = el.easing = el.animate([{ height: `${was}px`, overflow: 'clip' }, { height: `${now}px`, overflow: 'clip' }], { duration: 300, easing: 'ease-out' });
+  a.onfinish = a.oncancel = () => { if (el.easing === a) el.easing = null; };
+}
+// The cards of the reply being written, and the frames of those still on their way.
+function patchCards(turn) {
+  const box = document.querySelector(`#m-${turn.msg.id} .cards`);
+  if (!box) return;
+  const list = (turn.msg.cards || []).map((c, i) => [c.type === 'proposal' ? 'plan' : c.type === 'goals' ? 'goals' : `c${i}`, cardView(turn.msg, c, i)]);
+  if (turn.frames.goals) list.push(['goals', goalsCard(turn.msg, turn.frames.goals, -1)]);
+  if (turn.frames.plan) list.push(['plan', planFrame(turn.frames.plan, turn)]);
+  const seen = {}, keys = new Set();
+  let prev = null;
+  // Cards drawn with the whole message, as when coming back to the tab, are the same ones in the same order.
+  const drawn = [...box.children].filter(c => !c.dataset.card0 && !c.leaving);
+  const count = {};
+  list.forEach(([name], i) => { const key = `${name}${count[name] = (count[name] || 0) + 1}`; if (drawn[i]) drawn[i].dataset.card0 = key; });
+  for (const [name, html] of list) {
+    const key = `${name}${seen[name] = (seen[name] || 0) + 1}`;
+    keys.add(key);
+    let el = [...box.children].find(c => c.dataset.card0 === key);
+    if (el && el.drawn === html) { prev = el; continue; }
+    const t = document.createElement('template'); t.innerHTML = html;
+    const next = t.content.firstElementChild;
+    next.dataset.card0 = key;
+    if (!el) {
+      if (prev) prev.after(next); else box.prepend(next);
+      if (!calm()) next.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE });
+      next.drawn = html; prev = next;
+      continue;
+    }
+    const was = el.getBoundingClientRect().height;
+    const tops = new Map([...el.querySelectorAll('.gr:not(.ph)')].map(r => [r.dataset.k, r.offsetTop]));
+    const fresh = [], y = $sc.scrollTop;
+    // While it is a frame it only grows, so rows filling in never pull the page back.
+    const framed = name === 'goals' && turn.frames.goals && !(turn.msg.cards || []).some(c => c.type === 'goals');
+    if (framed) next.style.minHeight = `${Math.max(parseFloat(el.style.minHeight) || 0, el.easing ? 0 : was)}px`;
+    el = morph(el, next, fresh);
+    el.drawn = html; prev = el;
+    easeHeight(el, was);
+    if ($sc.scrollTop !== y) $sc.scrollTop = y;
+    if (calm()) continue;
+    for (const r of el.querySelectorAll('.gr:not(.ph)')) { const y = tops.get(r.dataset.k); if (y != null && Math.abs(y - r.offsetTop) > 1) r.animate([{ transform: `translateY(${y - r.offsetTop}px)` }, { transform: 'none' }], { duration: 320, easing: EASE }); }
+    let n = 0;
+    for (const x of fresh) {
+      if (x.matches('.load i')) x.animate([{ width: 0 }, { width: x.style.width }], { duration: 700, delay: 250, easing: EASE, fill: 'backwards' });
+      else if (x.matches('.gr:not(.ph)')) x.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: 70 * n++, easing: EASE, fill: 'backwards' });
+      else if (x.matches('.row, .summary, .strip10')) x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+    }
+  }
+  // A frame whose card never came closes instead of vanishing.
+  for (const el of [...box.children]) {
+    if (keys.has(el.dataset.card0) || el.leaving) continue;
+    if (calm()) { el.remove(); continue; }
+    el.leaving = true; el.dataset.card0 = '';
+    const cs = getComputedStyle(el);
+    el.animate([{ height: `${el.offsetHeight}px`, opacity: 1, marginTop: cs.marginTop, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, overflow: 'clip' }, { height: 0, opacity: 0, marginTop: 0, paddingTop: 0, paddingBottom: 0, overflow: 'clip' }], { duration: 260, easing: 'ease-out', fill: 'forwards' }).onfinish = () => el.remove();
+  }
+}
+// The empty chat's mark and line: gone from the thread at once, and faded out where they were.
+function fadeEmpty(el) {
+  if (calm()) { el.remove(); return; }
+  const r = el.getBoundingClientRect(), float = el.classList.contains('float');
+  el.classList.remove('fade');
+  el.classList.add('leaving');
+  el.setAttribute('aria-hidden', 'true'); el.inert = true;
+  if (!float) Object.assign(el.style, { top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, height: `${r.height}px` });
+  $main.append(el);
+  setTimeout(() => el.remove(), 210);
+}
+
 function refreshChat() {
   const box = $('chat');
   const span = chatSpan();
   if (!box || box.dataset.span !== span.id || ui.tab !== 'chat' || ui.sub) return false;
   if (!span.chat.length || (onlyRecap(span) && !ui.turn)) return false;
-  if (box.querySelector('.chat-empty')) { box.innerHTML = ''; box.insertAdjacentHTML('beforebegin', '<h1 class="sr">Chat with Deka</h1>'); }
+  const blank = box.querySelector('.chat-empty');
+  if (blank) { fadeEmpty(blank); if (!$main.querySelector('h1.sr')) box.insertAdjacentHTML('beforebegin', '<h1 class="sr">Chat with Deka</h1>'); }
+  // Older cards may fold to a chip above. The newest message stays where it is on the screen.
+  const still = [...box.querySelectorAll('.msg')].pop();
+  const stillAt = still && still.getBoundingClientRect().top;
   refreshBrief();
   // The fold line first, then the messages that show, each in its place.
   const fold = foldView(span), f = $('fold');
@@ -2474,11 +2620,12 @@ function refreshChat() {
     if (!el) {
       if (prev) prev.insertAdjacentHTML('afterend', msgView(m)); else box.insertAdjacentHTML('afterbegin', msgView(m));
       prev = $(`m-${m.id}`);
+      if (ui.sending === m.id && !calm()) prev.animate([{ transform: 'translateY(10px)' }, { transform: 'none' }], { duration: 260, easing: EASE });
       continue;
     }
     seen.delete(el.id);
     if (ui.turn && ui.turn.msg === m) {
-      el.querySelector('.cards').innerHTML = (m.cards || []).map((c, i) => cardView(m, c, i)).join('');
+      patchCards(ui.turn);
       prev = el;
       continue;
     }
@@ -2487,6 +2634,16 @@ function refreshChat() {
     prev = el;
   }
   for (const id of seen) $(id)?.remove();
+  if (still && still.isConnected) {
+    const off = still.getBoundingClientRect().top - stillAt;
+    if (Math.abs(off) > 1) {
+      if ($sc.scrollHeight > $sc.clientHeight) $sc.scrollTop += off;
+      // What scrolling cannot make up, a short glide does.
+      const left = still.getBoundingClientRect().top - stillAt;
+      if (Math.abs(left) > 1 && !calm()) box.animate([{ transform: `translateY(${-left}px)` }, { transform: 'none' }], { duration: 300, easing: EASE });
+      lastSize = '';
+    }
+  }
   play();
   return true;
 }
@@ -2496,7 +2653,32 @@ const $sc = $('scroller');
 const scrollY = () => $sc.scrollTop;
 const scrollToY = y => $sc.scrollTo(0, y);
 function nearBottom() { return $sc.clientHeight + $sc.scrollTop >= $sc.scrollHeight - 140; }
-function toBottom(smooth) { $sc.scrollTo({ top: $sc.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); }
+// Smooth: a little closer every frame to wherever the end is by then, so words, rows and cards can
+// arrive while it moves and it is always one motion. A finger on the page stops it.
+let gliding = 0, touching = false, lastSize = '';
+function toBottom(smooth) {
+  if (!smooth || calm()) { cancelAnimationFrame(gliding); gliding = 0; $sc.scrollTo(0, $sc.scrollHeight); return; }
+  if (!gliding && !touching) gliding = requestAnimationFrame(glideStep);
+}
+function glideStep() {
+  gliding = 0;
+  if (touching) return;
+  const left = $sc.scrollHeight - $sc.clientHeight - $sc.scrollTop;
+  if (left <= 1) { if (left > 0) $sc.scrollTop = $sc.scrollHeight; return; }
+  $sc.scrollTop += Math.min(left, Math.max(1, Math.min(140, left * .16)));
+  gliding = requestAnimationFrame(glideStep);
+}
+const stopGlide = () => { cancelAnimationFrame(gliding); gliding = 0; };
+$sc.addEventListener('touchstart', () => { touching = true; stopGlide(); }, { passive: true });
+for (const ev of ['touchend', 'touchcancel']) document.addEventListener(ev, () => { touching = false; }, { passive: true });
+$sc.addEventListener('wheel', stopGlide, { passive: true });
+// Room at the end of the page opens and closes over a moment, never at once.
+function easeRoom(change) {
+  const a = getComputedStyle($main).paddingBottom;
+  change();
+  const b = getComputedStyle($main).paddingBottom;
+  if (a !== b && !calm()) $main.animate([{ paddingBottom: a }, { paddingBottom: b }], { duration: 260, easing: 'ease-out' });
+}
 
 /* Days */
 
@@ -2626,16 +2808,18 @@ async function saveAccount() {
 
 /* Header, dock, sheet, toast */
 
+// Drawn only when it changes, so the header never blinks while the chat under it is redrawn.
+function setBar(html) { if ($bar.drawn !== html) $bar.innerHTML = $bar.drawn = html; }
 function renderBar() {
   const brand = `<span class="brand" role="img" aria-label="Deka">${mark('header')}<span class="mark" aria-hidden="true">Deka</span></span>`;
-  if (ui.checking) { $bar.innerHTML = ''; return; }
+  if (ui.checking) { setBar(''); return; }
   // Signing in or up: Deka shows once, as the large mark and name on the screen itself.
-  if (!signedIn() || needsUsername()) { $bar.innerHTML = ''; return; }
-  if (!S.seen || !S.settings.theme) { $bar.innerHTML = brand; return; }
+  if (!signedIn() || needsUsername()) { setBar(''); return; }
+  if (!S.seen || !S.settings.theme) { setBar(brand); return; }
   const left = ui.sub
     ? `<button class="back" data-a="back" aria-label="Back">${I.back}</button>`
     : brand;
-  $bar.innerHTML = `${left}<button class="icon-btn" data-a="more" aria-label="Profile and past dekas" aria-haspopup="dialog">${I.profile}</button>`;
+  setBar(`${left}<button class="icon-btn" data-a="more" aria-label="Profile and past dekas" aria-haspopup="dialog">${I.profile}</button>`);
 }
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2698,7 +2882,7 @@ function toast(text, undo, { ms = 6000, hard = false } = {}) {
   ui.toastHard = hard;
   const stick = ui.tab === 'chat' && !ui.sub && (ui.pinned || nearBottom());
   $toast.innerHTML = `<div class="toast glass"><span>${esc(text)}</span>${undo ? '<button data-a="toast-undo">Undo</button>' : ''}</div>`;
-  document.body.classList.add('toasting');
+  easeRoom(() => document.body.classList.add('toasting'));
   if (stick) toBottom(true);
   toastTimer = setTimeout(hideToast, ms);
 }
@@ -2706,7 +2890,7 @@ function toast(text, undo, { ms = 6000, hard = false } = {}) {
 document.addEventListener('pointerover', e => { if (e.target.closest('.toast') && !ui.toastHard) { clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 6000); } });
 document.addEventListener('focusin', e => { if (e.target.closest('.toast') && !ui.toastHard) clearTimeout(toastTimer); });
 document.addEventListener('focusout', e => { if (e.target.closest('.toast') && !ui.toastHard) toastTimer = setTimeout(hideToast, 6000); });
-function hideToast() { clearTimeout(toastTimer); $toast.innerHTML = ''; ui.toastUndo = null; document.body.classList.remove('toasting'); }
+function hideToast() { clearTimeout(toastTimer); $toast.innerHTML = ''; ui.toastUndo = null; if (document.body.classList.contains('toasting')) easeRoom(() => document.body.classList.remove('toasting')); }
 
 function renderSheet() {
   const sh = ui.sheet;
@@ -2829,7 +3013,7 @@ function render() {
   else if (ui.sub === 'thread') $main.innerHTML = threadView();
   else if (ui.tab === 'days') $main.innerHTML = daysTab();
   else if (ui.tab === 'goals') $main.innerHTML = goalsTab();
-  else { kept = refreshChat(); if (!kept) $main.innerHTML = chatView(); }
+  else { kept = refreshChat(); if (!kept) { $main.innerHTML = chatView(); if (ui.turn) patchCards(ui.turn); } }
   ui.pop = null;
   $tabs.hidden = false;
   const active = ui.sub === 'day' ? 'days' : ui.sub ? '' : ui.tab;
@@ -2962,14 +3146,68 @@ window.addEventListener('popstate', () => { if (ui.sub) closeSub(); });
 
 /* Talking to Deka */
 
-// One shared session check. The first reply waits on it. "Waking up" appears only
-// if that check is still pending after a moment, so a fast reply never flashes it.
-let waking = null;
+// Wakes the server when the app opens and again when the composer is tapped after a quiet while, so it
+// is up by the time a message is sent. Nothing waits on it: a message goes out at once either way.
+const WAKE_AGAIN = 4 * 60 * 1000;
+let wokeAt = 0;
 function wake() {
-  if (!waking) waking = api('/api/session').then(r => { ui.awake = true; return r; }, err => { waking = null; throw err; });
-  return waking;
+  if (Date.now() - wokeAt < WAKE_AGAIN || navigator.onLine === false || !signedIn()) return Promise.resolve();
+  wokeAt = Date.now();
+  return api('/api/session').catch(err => { wokeAt = 0; throw err; });
 }
-const WAKE_DELAY = 800;
+
+// What Deka is doing, in the server's own steps (lib/chat.js). Only the first is the app's: the
+// message is on its way and the server has not answered yet.
+const STAGES = {
+  send: 'Sending', read: 'Reading your message', think: 'Checking your ten days',
+  goals: 'Saving your goals', trim: 'Finding a lighter mix', schedule: 'Building your plan', log: 'Logging your day',
+  check: 'Checking the plan', fix: 'Fixing a detail', improve: 'Smoothing the plan',
+};
+// Each step stays long enough to read; one that comes sooner waits, and only the newest waits.
+const STAGE_MS = 700;
+function stageText(turn, dflt = 'send') {
+  const step = (turn && turn.stage) || dflt;
+  if (step === 'read' && turn && turn.goals) return 'Reading your goals';
+  return STAGES[step] || STAGES[dflt];
+}
+function setStage(turn, step) {
+  if (!STAGES[step]) return;
+  clearTimeout(turn.stageTimer);
+  const wait = turn.stage === 'send' ? 0 : (turn.stageAt || 0) + STAGE_MS - performance.now();
+  if (wait > 0) { turn.stageTimer = setTimeout(() => setStage(turn, step), wait); return; }
+  if (ui.turn !== turn || turn.stage === step) return;
+  turn.stage = step; turn.stageAt = performance.now();
+  paintSay(turn);
+  patchCards(turn);
+}
+// The waiting line: the mark and the step until the first word. Once a card's frame is up, it says the step.
+function paintSay(turn) {
+  const el = document.querySelector(`#m-${turn.msg.id} .say`);
+  if (!el) return;
+  el.classList.toggle('wait', !turn.shown);
+  const st = el.querySelector('.stage');
+  const text = turn.shown || turn.frames.goals || turn.frames.plan ? '' : stageText(turn);
+  if (!st || st.textContent === text) return;
+  st.textContent = text;
+  if (text && !calm()) st.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, easing: 'ease-out' });
+}
+// How many goals a message is likely to hold, so the frame opens at about its final height.
+const likelyGoals = text => Math.min(9, Math.max(1, String(text || '').split(/[,;.\n]+(?:\s*and\b)?/).filter(x => /[a-z]{3}/i.test(x)).length));
+// A card is on its way: its frame goes up at once.
+function openFrame(turn, kind) {
+  const span = spanFor(turn.target) || turn.span;
+  if (kind === 'schedule') {
+    if (turn.frames.plan) return;
+    const goals = [...span.intentions, ...(turn.frames.goals ? turn.frames.goals.rows : [])];
+    const total = [...new Map(goals.map(g => [g.id, g])).values()].reduce((n, g) => n + Math.max(0, g.target - doneOf(span, g.id)), 0);
+    turn.frames.plan = { deep: Math.min(6, Math.max(2, Math.ceil(total / 9) + 1)) };
+    return;
+  }
+  const done = [...turn.msg.cards].reverse().find(c => c.type === 'goals' && c.rows);
+  if (kind === 'trim' && done && !turn.frames.goals) { if (!done.trim) done.trimming = true; return; }
+  if (!turn.frames.goals) turn.frames.goals = { type: 'goals', rows: [], target: turn.target, frame: { rows: turn.text ? likelyGoals(turn.text) : Math.max(1, turn.span.intentions.length), step: kind, trim: false } };
+  if (kind === 'trim') turn.frames.goals.frame.trim = true;
+}
 
 function spanById(id) { return [S.current, S.next, ...S.spans].find(s => s && s.id === id); }
 const occStatus = o => o.done ? 'done' : o.missed ? 'missed' : 'planned';
@@ -3067,7 +3305,9 @@ function sendMessage(text, atts = []) {
   const ask = [...span.chat].reverse().find(m => m.role === 'deka');
   const event = checkinEvent(ask);
   span.chat.push(msg);
+  ui.sending = msg.id;
   render(); toBottom(true);
+  ui.sending = null;
   if (offline || ui.turn) return;
   startTurn(span, text, event, ask, msg);
 }
@@ -3097,7 +3337,8 @@ function revealTick() {
     const el = document.querySelector(`#m-${t.msg.id} .t`);
     if (el) {
       el.textContent = t.shown;
-      if (ui.pinned) toBottom();
+      if (el.parentNode.classList.contains('wait')) paintSay(t);
+      if (ui.pinned) toBottom(true);
     }
   }
   if (!t.pending && t.finished) finishTurn();
@@ -3109,16 +3350,12 @@ async function startTurn(span, text, event, ask, user = null, opts = {}) {
   for (const m of span.chat) delete m.undo;
   const msg = { id: uid(), role: 'deka', text: '', ts: Date.now(), cards: opts.cards || [], ask: { text, event, user: user ? user.id : null, ask: ask ? ask.id : null, ...(opts.cards ? { cards: clone(opts.cards) } : {}) } };
   span.chat.push(msg);
-  const turn = ui.turn = { msg, span, shown: '', pending: '', finished: false, event, ask, text, then: opts.then, recap: opts.recap || null, ctrl: new AbortController() };
+  const turn = ui.turn = { msg, span, shown: '', pending: '', finished: false, event, ask, text, then: opts.then, recap: opts.recap || null, ctrl: new AbortController(), stage: 'send', frames: {}, goals: (phase() === 'review' ? span : spanFor(goalTarget()) || span).intentions.length > 0 };
   ui.pinned = true;
   render(); toBottom(true);
   $('chat')?.setAttribute('aria-busy', 'true');
   turn.timer = setInterval(revealTick, 32);
-  const wakeTimer = setTimeout(() => { const w = document.querySelector(`#m-${msg.id} .waking`); if (w && !ui.awake) w.hidden = false; }, WAKE_DELAY);
   try {
-    if (!ui.awake) await wake();
-    clearTimeout(wakeTimer);
-    const hide = document.querySelector(`#m-${msg.id} .waking`); if (hide) hide.hidden = true;
     const req = buildRequest(span, text, event, user);
     turn.target = req.target; turn.summarizeTo = req.summarizeTo;
     // Files go up to the bucket first, and only with the message they came with. The request
@@ -3157,7 +3394,6 @@ async function startTurn(span, text, event, ask, user = null, opts = {}) {
     // The server always says done. A stream that ends without it was cut on the way.
     if (!turn.done && !msg.error) throw new Error('cut');
   } catch (err) {
-    clearTimeout(wakeTimer);
     // Undone while it was running: the deka it belonged to is gone.
     if (turn.dropped) return;
     if (err.status === 503) msg.errorKind = 'setup';
@@ -3172,11 +3408,31 @@ async function startTurn(span, text, event, ask, user = null, opts = {}) {
   if (!turn.pending) finishTurn();
 }
 
+function previewRow(turn, c) {
+  const g = (spanFor(turn.target) || turn.span).intentions.find(x => x.id === c.id);
+  if (c.op === 'remove') return rowOf({ ...(g || c), target: 0 }, { op: 'remove' });
+  return rowOf(c, { op: c.op, was: g && g.target !== c.target ? g.target : null });
+}
 function onEvent(turn, ev, data) {
   const { msg } = turn;
   if (ev === 'text') { msg.text += data.delta; turn.pending += data.delta; saveSoon(); return; }
   if (ev === 'error') { msg.error = data.message; if (data.category) { msg.category = data.category; msg.why = data.why; } msg.retry = { text: turn.text, event: turn.event }; return; }
   if (ev === 'done') { turn.done = true; return; }
+  if (ev === 'stage') { setStage(turn, data.step); return; }
+  if (ev === 'card' || ev === 'row') {
+    if (ev === 'card') openFrame(turn, data.kind);
+    // A goal as soon as it is written, drawn as it will be on the card.
+    else if (turn.frames.goals && !turn.frames.goals.rows.some(r => r.id === data.id)) {
+      const fr = turn.frames.goals, span = spanFor(turn.target) || turn.span;
+      fr.rows.push(previewRow(turn, data));
+      // Past a comfortable load while planning, a trim always follows: keep the place of its buttons.
+      const all = [...new Map([...span.intentions, ...fr.rows].map(g => [g.id, g])).values()];
+      if (phase() === 'planning' && loadOf({ ...span, intentions: all }).req > COMFY) fr.frame.trim = true;
+    } else return;
+    paintSay(turn); patchCards(turn);
+    if (ui.pinned) toBottom(true);
+    return;
+  }
   // The server took an offer of a trim out of the reply, since no trim came with it: the reply
   // written again takes its place, typed on from where the two part.
   if (ev === 'replace') {
@@ -3199,7 +3455,9 @@ function onEvent(turn, ev, data) {
       if (!g) return rowOf({ ...c, target: 0 }, { op: 'remove' });
       return rowOf(g, { op: c.op, was: c.op === 'edit' && had.get(c.id) !== g.target ? had.get(c.id) : null });
     });
-    msg.cards.push({ type: 'goals', id: uid(), lines, rows, target: turn.target, fresh: true, load: loadOf(target) });
+    const framed = turn.frames.goals;
+    delete turn.frames.goals;
+    msg.cards.push({ type: 'goals', id: uid(), lines, rows, target: turn.target, fresh: !framed, load: loadOf(target), ...(framed && framed.frame.trim ? { trimming: true } : {}) });
     toast('Goals updated.', () => { target.intentions = before.i; target.occurrences = before.o; render(); });
   } else if (ev === 'log') {
     for (const e of data.entries) { noteOcc(msg, turn.span, e.goal_id, data.day); if (e.moved_from) noteOcc(msg, turn.span, e.goal_id, e.moved_from); if (e.extra) noteGoal(msg, turn.span, e.goal_id); }
@@ -3211,12 +3469,14 @@ function onEvent(turn, ev, data) {
     turn.span.chat.forEach(m => (m.cards || []).forEach((c, i) => { if (c.type === 'proposal' && c.status === 'open') { noteCard(msg, m, i, c); before = c.occurrences; c.status = 'replaced'; } }));
     if (!before) before = target.occurrences.filter(o => !o.done && !o.missed).map(o => ({ goal_id: o.intention_id, day: o.day }));
     const card = { type: 'proposal', id: uid(), target: turn.target, occurrences: data.occurrences, summary: data.summary || '', changes: data.changes || [], changed_days: data.changed_days, status: 'open', moved: before.length ? movedFrom(before, data.occurrences) : null };
+    delete turn.frames.plan;
     msg.cards.push(card);
     ui.enter.add(card.id);
   } else if (ev === 'trim') {
     // A trim goes on this turn's goals card, or a card of its own.
     let card = [...msg.cards].reverse().find(c => c.type === 'goals' && c.rows);
-    if (!card) { card = { type: 'goals', id: uid(), lines: [], rows: [], target: turn.target, fresh: true }; msg.cards.push(card); }
+    if (!card) { card = { type: 'goals', id: uid(), lines: [], rows: [], target: turn.target, fresh: !turn.frames.goals }; msg.cards.push(card); }
+    delete turn.frames.goals; delete card.trimming;
     for (const t of data.trims) {
       const g = target.intentions.find(x => x.id === t.goal_id);
       if (g && !card.rows.some(r => r.id === g.id)) card.rows.push(rowOf(g, { op: 'edit' }));
@@ -3241,7 +3501,10 @@ function finishTurn() {
   ui.turn = null;
   $('chat')?.removeAttribute('aria-busy');
   const { msg, span, event, ask } = t;
-  for (const c of msg.cards || []) delete c.fresh;
+  clearTimeout(t.stageTimer);
+  // Frames still waiting have no card coming.
+  for (const c of msg.cards || []) { delete c.fresh; delete c.trimming; }
+  t.frames = {}; patchCards(t);
   // Any answered message moves the streak: one more redirect, or back to zero.
   if (!msg.error && t.text) { noteField(msg, span, 'offStreak'); span.offStreak = t.offTopic ? (span.offStreak || 0) + 1 : 0; }
   msg.text = msg.text.trim();
@@ -3265,12 +3528,13 @@ function finishTurn() {
     el.removeAttribute('aria-busy');
     el.querySelector('.t').textContent = msg.text;
     el.querySelector('.sr')?.remove();
-    el.querySelector('.waking')?.remove();
+    el.querySelector('.stage')?.remove();
+    el.querySelector('.say').classList.remove('wait');
   }
   if (!msg.text && !msg.cards.length && !msg.error) span.chat = span.chat.filter(m => m !== msg);
   settleMark(mk);
   if (ui.pinned) toBottom(true);
-  setTimeout(() => { const keep = ui.pinned || nearBottom(); render(); renderDock(); if (keep) toBottom(); ui.pinned = false; }, mk ? 1100 : 0);
+  setTimeout(() => { const keep = ui.pinned || nearBottom(); render(); renderDock(); if (keep) toBottom(true); ui.pinned = false; }, mk ? 1100 : 0);
   save();
   renderDock();
   setTimeout(flushQueue, 50);
@@ -3731,7 +3995,7 @@ document.addEventListener('click', e => {
   if (!el) return;
   const a = el.dataset.a;
   switch (a) {
-    case 'intro-start': S.seen = true; chatSpan(); go('chat'); $('msg')?.focus(); break;
+    case 'intro-start': S.seen = true; chatSpan(); go('chat'); $('msg')?.focus({ preventScroll: true }); break;
     case 'mic': listen(el); break;
     case 'go-chat': go('chat'); break;
     case 'more': ui.sheet = { kind: 'more' }; renderSheet(); focusSheet(); break;
@@ -3794,7 +4058,7 @@ document.addEventListener('click', e => {
       if (card && card.status === 'open') confirmProposal(msg, card);
       break;
     }
-    case 'tweak': { ui.tweak = true; renderDock(); $('msg')?.focus(); break; }
+    case 'tweak': { ui.tweak = true; renderDock(); $('msg')?.focus({ preventScroll: true }); break; }
     case 'trim-use': case 'trim-keep': {
       const span = chatSpan();
       const msg = span.chat.find(m => m.id === el.dataset.m);
@@ -4000,7 +4264,10 @@ let lastY = scrollY();
 $sc.addEventListener('scroll', () => {
   $('topEdge').classList.toggle('on', scrollY() > 0);
   // Scrolling up during a reply lets the person read back without being pulled down.
-  if (ui.pinned && scrollY() < lastY - 8) ui.pinned = false;
+  // The page or the keyboard changing size moves it too, and that is not a person scrolling.
+  const size = `${$sc.scrollHeight} ${$sc.clientHeight}`;
+  if (ui.pinned && size === lastSize && scrollY() < lastY - 8) ui.pinned = false;
+  lastSize = size;
   lastY = scrollY();
   if (hold && !hold.fired) { clearTimeout(hold.timer); hold = null; }
   closeLayer('ctx');
@@ -4008,28 +4275,64 @@ $sc.addEventListener('scroll', () => {
 
 /* Keyboard: keep the composer and the sheet above it */
 const vv = window.visualViewport;
-/* The keyboard. iOS shrinks the visual viewport by the keyboard's height and often pans it down to
-   keep the focused field in view, and in Safari innerHeight can follow the visual viewport too. So
-   the keyboard is the layout viewport's height (the root's clientHeight, which the keyboard never
-   changes) less the visual viewport's height, and where the visible area ends in layout terms is
-   offsetTop plus height. --kb is the distance from that end to the layout bottom: the composer and
-   sheets sit on it. --vv-top and --vv-h place what must stay in view. */
+/* iOS shrinks the visual viewport by the keyboard's height, and would pan the page to bring a focused
+   field into view. The page never pans for the composer: it is focused without scrolling, the document
+   is held at the top, and the composer is placed from the visual viewport alone. The keyboard is the
+   layout viewport's height (the root's clientHeight, which the keyboard never changes) less the visual
+   viewport's height. In Safari innerHeight can follow the visual viewport, so it is not used. Where the
+   visible area ends is offsetTop plus height; --kb is from there to the layout bottom. */
 let fullH = 0;
-const textFocused = () => Boolean(document.activeElement && document.activeElement.matches('input, textarea, [contenteditable]'));
+const active = () => document.activeElement;
+const textFocused = () => Boolean(active() && active().matches('input, textarea, [contenteditable]'));
+// iOS reports the keyboard in one step or a few. A big step is played over a moment, and everything that
+// moves with the keyboard is placed from the same two numbers in the same frame, so it is one motion.
+const KB_MS = 280;
+const kb = { now: 0, open: 0, to: 0, toOpen: 0, from: null, start: 0, raf: 0, shell: false, stick: false };
+function placeKb() {
+  const st = document.documentElement.style;
+  st.setProperty('--kb', `${kb.now.toFixed(1)}px`);
+  st.setProperty('--open', kb.open.toFixed(4));
+  st.setProperty('--shell-kb', `${kb.shell ? kb.now.toFixed(1) : 0}px`);
+  // The newest message stays just above the composer all the way.
+  if (kb.stick) $sc.scrollTop = $sc.scrollHeight;
+}
+function stepKb() {
+  const t = Math.min(1, (performance.now() - kb.start) / KB_MS), e = 1 - (1 - t) ** 3;
+  kb.now = kb.from.now + (kb.to - kb.from.now) * e;
+  kb.open = kb.from.open + (kb.toOpen - kb.from.open) * e;
+  placeKb();
+  kb.raf = t < 1 ? requestAnimationFrame(stepKb) : 0;
+  if (!kb.raf) { kb.stick = false; if (!kb.toOpen) kb.shell = false; placeKb(); }
+}
+function moveKb(to, open) {
+  if (to === kb.to && open === kb.toOpen) return;
+  // The chat makes room for the composer. A field in a sheet or on a form is left to its own screen.
+  if (open) kb.shell = !textFocused() || active().id === 'msg';
+  if (!kb.raf) kb.stick = kb.shell && ui.tab === 'chat' && !ui.sub && !$main.querySelector('.chat-empty') && (ui.pinned || nearBottom());
+  const small = open === kb.toOpen && !kb.raf && Math.abs(to - kb.now) <= 24;
+  kb.to = to; kb.toOpen = open;
+  if (small || calm()) { cancelAnimationFrame(kb.raf); kb.raf = 0; kb.now = to; kb.open = open; placeKb(); kb.stick = false; if (!open) { kb.shell = false; placeKb(); } return; }
+  kb.from = { now: kb.now, open: kb.open }; kb.start = performance.now();
+  if (!kb.raf) kb.raf = requestAnimationFrame(stepKb);
+}
+function holdPage() {
+  // Not while zoomed in by hand, where panning is the person's own.
+  if (!vv || vv.scale > 1.01 || !active() || active().id !== 'msg') return;
+  if (window.scrollY || vv.offsetTop > 0) window.scrollTo(0, 0);
+}
 function onViewport() {
   if (!vv) return;
+  holdPage();
   const root = document.documentElement;
   if (!textFocused()) fullH = Math.max(vv.height, root.clientHeight);
   const layoutH = Math.max(root.clientHeight, fullH);
-  const keyboard = layoutH - vv.height;
-  const open = keyboard > 120;
-  const gap = open ? Math.max(0, layoutH - vv.height - vv.offsetTop) : 0;
-  root.style.setProperty('--kb', `${Math.round(gap)}px`);
-  root.style.setProperty('--vv-top', `${Math.round(open ? vv.offsetTop : 0)}px`);
-  root.style.setProperty('--vv-h', `${Math.round(open ? vv.height : layoutH)}px`);
+  const open = layoutH - vv.height > 120;
+  moveKb(open ? Math.max(0, Math.round(layoutH - vv.height - vv.offsetTop)) : 0, open ? 1 : 0);
+  // If the page was panned all the same, the header and the thread go with what is visible.
+  root.style.setProperty('--shell-top', `${Math.round(open && kb.shell ? vv.offsetTop : 0)}px`);
   document.body.classList.toggle('kb', open);
   // Typing in the composer: the tab bar slides away.
-  document.body.classList.toggle('typing', open && document.activeElement && document.activeElement.id === 'msg');
+  document.body.classList.toggle('typing', open && active() && active().id === 'msg');
   setDockHeight();
 }
 // iOS moves the keyboard in over about a third of a second, firing resize and scroll only now and
@@ -4043,10 +4346,32 @@ function followKeyboard() { const going = performance.now() < followUntil; follo
 if (vv) {
   vv.addEventListener('resize', onViewport);
   vv.addEventListener('scroll', onViewport);
-  document.addEventListener('focusin', e => { if (e.target.matches && e.target.matches('input, textarea')) followKeyboard(); });
+  window.addEventListener('scroll', holdPage, { passive: true });
+  document.addEventListener('focusin', e => {
+    if (e.target.matches && e.target.matches('input, textarea')) followKeyboard();
+    if (e.target.id === 'msg') wake().catch(() => {});
+  });
   document.addEventListener('focusout', () => followKeyboard());
   onViewport();
 }
+/* A tap on the composer focuses it here, since iOS scrolls the page for a focus of its own but not for
+   one that asks it not to. Only the tap that focuses: once in the field, taps and presses are iOS's. */
+let composerTap = null;
+document.addEventListener('touchstart', e => {
+  const t = e.target.closest && e.target.closest('#msg');
+  composerTap = t && active() !== t && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, at: performance.now() } : null;
+}, { passive: true });
+document.addEventListener('touchend', e => {
+  const tap = composerTap, t = $('msg'); composerTap = null;
+  if (!tap || !t || !e.cancelable || performance.now() - tap.at > 400) return;
+  const p = e.changedTouches[0];
+  if (Math.hypot(p.clientX - tap.x, p.clientY - tap.y) > 10) return;
+  e.preventDefault();
+  t.focus({ preventScroll: true });
+  t.setSelectionRange(t.value.length, t.value.length);
+}, { passive: false });
+// Send leaves the field focused, so the keyboard stays and the composer does not move.
+$dock.addEventListener('mousedown', e => { if (e.target.closest('.send')) e.preventDefault(); });
 
 /* Sheet: a grabber and detents. Drag the grabber or the top of the sheet: up to large, down to
    medium, down again to dismiss. A quick flick counts as much as a long drag. */

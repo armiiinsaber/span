@@ -619,11 +619,15 @@ test.describe('Deka app', { skip }, () => {
 
   test('the composer rides above the keyboard', async () => {
     await seed(liveState(4));
-    const r = await page.js(`(() => {
+    await page.js(`(() => {
       const vv = window.visualViewport, kb = 336, h = window.innerHeight - kb;
       Object.defineProperty(vv, 'height', { configurable: true, get: () => h });
       Object.defineProperty(vv, 'offsetTop', { configurable: true, get: () => 0 });
       vv.dispatchEvent(new Event('resize'));
+    })()`);
+    await sleep(400);
+    const r = await page.js(`(() => {
+      const h = window.visualViewport.height;
       const send = document.querySelector('#dock .send').getBoundingClientRect();
       return { bottom: Math.round(document.getElementById('dock').getBoundingClientRect().bottom), limit: h, send: send.bottom, tabs: getComputedStyle(document.getElementById('tabs')).visibility };
     })()`);
@@ -1610,6 +1614,36 @@ test.describe('Deka app', { skip }, () => {
     assert.equal(last.text, 'This is a lot for nine days.');
     assert.equal(await page.js("[...document.querySelectorAll('#chat .msg.deka .t')].at(-1).textContent"), 'This is a lot for nine days.');
     assert.equal(last.cards.filter(c => c.type === 'proposal').length, 1);
+  });
+
+  test('a deka that starts today is on Day 1 of 10 before its plan is confirmed; only a later start counts down', async () => {
+    const line = async start => { await seed(liveState(1, { status: 'planning', start })); return (await text('.brief-line')).split(',')[0]; };
+    assert.equal(await line(daysAgo(0)), 'Day 1 of 10');
+    assert.equal(await line(daysAgo(-3)), 'Starts in 3 days');
+    // The first goals of a fresh deka: the brief comes in, in the place that was kept for it.
+    await seed({ v: 1, seen: true, current: null, next: null, spans: [], settings: { theme: 'system' } });
+    const top = () => page.js("document.getElementById('chat').getBoundingClientRect().top + document.getElementById('scroller').scrollTop");
+    const was = await top();
+    await say('four runs'); await idle();
+    assert.match(await text('.brief-line'), /^Day 1 of 10, 1 goal$/);
+    assert.equal(await top(), was, 'nothing under the brief moved');
+  });
+
+  test('sending does not wait for the session check, and nothing says it is waking up', async () => {
+    await seed({ v: 1, seen: true, current: null, next: null, spans: [], settings: { theme: 'system' } });
+    const r = await page.js(`(async () => {
+      const f = window.fetch, asked = [];
+      window.fetch = (u, o) => { asked.push(String(u)); return String(u).includes('/api/session') ? new Promise(() => {}) : f(u, o); };
+      document.getElementById('msg').focus();
+      const t = document.getElementById('msg'); t.value = 'four runs'; t.dispatchEvent(new Event('input', { bubbles: true })); t.closest('form').requestSubmit();
+      const now = { bubble: document.querySelectorAll('.msg.user').length, value: t.value, stage: document.querySelector('.say .stage').textContent, mark: document.querySelector('.say .mk').getBoundingClientRect().height };
+      await new Promise(r => setTimeout(r, 300));
+      window.fetch = f;
+      return { ...now, chat: asked.some(u => u.includes('/api/chat')) };
+    })()`);
+    assert.deepEqual([r.bubble, r.value, r.stage, r.chat], [1, '', 'Sending', true]);
+    assert.ok(r.mark >= 24, `the mark is readable, ${r.mark}`);
+    await idle();
   });
 
   test('the brief: one line pinned at the top, open on tap, kept by Deka', async () => {

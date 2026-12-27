@@ -103,7 +103,12 @@ function createApp({ client, supabase = SUPABASE, db = createDb(process.env.DATA
     next();
   });
 
-  app.get('/api/session', (req, res) => res.json({ ok: true, model: MODEL, ai: Boolean(client) }));
+  // The app asks this when it opens and when the composer is tapped, so a sleeping server, and its
+  // line to the database, are up by the time a message is sent.
+  app.get('/api/session', (req, res) => {
+    db.plan(req.user.id).catch(() => {});
+    res.json({ ok: true, model: MODEL, ai: Boolean(client) });
+  });
 
   // Each required setting, pass or fail, with a short reason and never a value.
   app.get('/api/health', async (req, res) => {
@@ -123,7 +128,8 @@ function createApp({ client, supabase = SUPABASE, db = createDb(process.env.DATA
     res.json({ ok: true });
   });
 
-  // One chat turn, streamed back as server sent events: text, goals, log, proposal, summary, error, done.
+  // One chat turn, streamed back as server sent events: stage, card and row while it
+  // is worked out, then text, goals, log, proposal, summary, error, done.
   app.post('/api/chat', limiter({ windowMs: 10 * 60 * 1000, max: chatPerTenMinutes }), async (req, res) => {
     const body = req.body || {};
     if (!['planning', 'live', 'review'].includes(body.phase)) return res.status(400).json({ error: 'Unknown phase.' });

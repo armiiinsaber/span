@@ -273,7 +273,8 @@ test('with the keyboard up: the empty chat stays centred in view, the tab bar sl
       assert.equal(l.tabs, 'hidden', `pan ${pan}: the tab bar slides away`);
       assert.ok(Math.abs(l.dockBottom - l.visibleBottom) <= 1, `pan ${pan}: the composer sits on the keyboard, ${l.dockBottom} against ${l.visibleBottom}`);
       assert.ok(l.empty.shown && l.empty.top >= l.visibleTop && l.empty.bottom <= l.dockTop, `pan ${pan}: the mark and line stay in view`);
-      assert.ok(Math.abs(l.empty.mid - (l.visibleTop + 12 + l.dockTop) / 2) < 24, `pan ${pan}: centred in what is left`);
+      assert.ok(l.header > l.visibleTop && l.header < l.empty.top, `pan ${pan}: the header stays in view`);
+      assert.ok(Math.abs(l.empty.mid - (l.header + l.dockTop) / 2) < 24, `pan ${pan}: centred between the header and the composer`);
       // Typing keeps it flush as the field grows.
       await page.fill('#msg', 'one\ntwo\nthree\nfour');
       await page.evaluate(() => document.getElementById('msg').dispatchEvent(new Event('input', { bubbles: true })));
@@ -507,6 +508,7 @@ test('the composer grows a line at a time to about 8 lines, then scrolls, flush 
     await page.waitForSelector('#msg');
     await page.focus('#msg');
     await keyboard(page, { kb: 336 });
+    await page.waitForTimeout(400);
     await page.waitForTimeout(300);
     const heights = [];
     for (let n = 1; n <= 12; n++) {
@@ -549,3 +551,144 @@ test('a setup error stays short, and Details lists which setting fails, with no 
   } finally { await done(); }
 });
 
+
+/* Motion. The page writes down where everything is on every frame, and no frame may show a hidden or
+   floating composer, a blank thread, or a jump of the header, the brief or a card. */
+const record = page => page.evaluate(() => {
+  const F = window.frames0 = []; window.recording = true;
+  const box = el => { if (!el) return null; const r = el.getBoundingClientRect(), c = getComputedStyle(el); return { top: r.top, bottom: r.bottom, h: r.height, left: r.left, opacity: Number(c.opacity), seen: c.visibility === 'visible' && c.display !== 'none' && r.height > 0 }; };
+  window.composer0 = document.getElementById('msg');
+  const tick = () => {
+    const sc = document.getElementById('scroller'), chat = document.getElementById('chat'), users = document.querySelectorAll('.msg.user'), say = [...document.querySelectorAll('.msg.deka .say')].pop();
+    F.push({
+      t: performance.now(), dock: box(document.getElementById('dock')), same: document.getElementById('msg') === window.composer0, value: document.getElementById('msg').value,
+      visible: visualViewport.offsetTop + visualViewport.height, header: box(document.querySelector('.bar')), brand: box(document.querySelector('.brand')), brief: box(document.getElementById('briefSlot')), briefLine: box(document.querySelector('.brief')),
+      empty: box(document.querySelector('.chat-empty')), users: users.length, user: box(users[users.length - 1]), say: box(say), wait: Boolean(say && say.classList.contains('wait')), stage: say && say.querySelector('.stage') ? say.querySelector('.stage').textContent : '', words: say ? say.querySelector('.t').textContent : '',
+      cards: [...document.querySelectorAll('.msg.deka:last-child .cards > *')].map(box), rows: document.querySelectorAll('.msg.deka:last-child .gr:not(.ph)').length, meter: (document.querySelector('.msg.deka:last-child .meter .ml') || {}).textContent || '',
+      scroll: sc.scrollTop, end: sc.scrollHeight - sc.clientHeight, chat: box(chat),
+    });
+    if (window.recording) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+});
+const recorded = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => { window.recording = false; r(window.frames0); })));
+// A keyboard that iOS reports in several steps, as it does on some versions. The other tests use one.
+const slowKeyboard = (page, kb = 336) => page.evaluate(kb => new Promise(done => {
+  const vv = window.visualViewport, full = document.documentElement.clientHeight, t0 = performance.now();
+  let h = full;
+  Object.defineProperty(vv, 'height', { configurable: true, get: () => h });
+  const step = () => { const p = Math.min(1, (performance.now() - t0) / 250); h = full - Math.round(kb * p); vv.dispatchEvent(new Event('resize')); if (p < 1) requestAnimationFrame(step); else done(); };
+  step();
+}), kb);
+const most = (F, get) => Math.max(0, ...F.slice(1).map((f, i) => Math.abs(get(f) - get(F[i]))));
+
+test('frame by frame: the composer rides up with the keyboard, the header stays, and the empty chat eases with it', async t => {
+  if (why) return t.skip(why);
+  for (const how of ['one step', 'many steps']) {
+    const { page, done } = await setup(true, { empty: true });
+    try {
+      await page.waitForSelector('.chat-empty.float'); await page.waitForTimeout(700);
+      await page.evaluate(() => { const f = HTMLElement.prototype.focus; window.asked = []; HTMLElement.prototype.focus = function (o) { window.asked.push([this.id, Boolean(o && o.preventScroll)]); return f.call(this, o); }; });
+      await record(page);
+      await page.tap('#msg');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'msg');
+      assert.deepEqual(await page.evaluate(() => window.asked), [['msg', true]], 'focused without letting the page scroll');
+      if (how === 'one step') await keyboard(page); else await slowKeyboard(page);
+      await page.waitForTimeout(600);
+      const F = await recorded(page);
+      for (const f of F) {
+        assert.ok(f.same && f.dock.seen && f.dock.opacity === 1, `${how}: the composer is there on every frame and is never rebuilt`);
+        assert.ok(f.empty.seen && f.empty.opacity === 1 && f.empty.h > 100, `${how}: the mark and line are there on every frame`);
+      }
+      assert.equal(most(F, f => f.header.top), 0, `${how}: the header never moves`);
+      const ys = F.map(f => f.dock.bottom), mids = F.map(f => (f.empty.top + f.empty.bottom) / 2);
+      for (const [name, list] of [['composer', ys], ['mark and line', mids]]) {
+        assert.ok(list.every((y, i) => !i || y <= list[i - 1] + 1), `${how}: the ${name} only goes up`);
+        assert.ok(new Set(list.map(Math.round)).size >= 5, `${how}: the ${name} moves over several frames, ${new Set(list.map(Math.round)).size}`);
+      }
+      assert.ok(Math.abs(F.at(-1).dock.bottom - F.at(-1).visible) <= 1, `${how}: flush on the keyboard`);
+      // Both move together: the mark is at its place when the composer is.
+      const settled = list => list.findIndex(y => Math.abs(y - list.at(-1)) < 1);
+      assert.ok(Math.abs(settled(ys) - settled(mids)) <= 2, `${how}: one motion`);
+    } finally { await done(); }
+  }
+});
+
+test('frame by frame: sending, waiting and the card, with the keyboard up', async t => {
+  if (why) return t.skip(why);
+  const pace = mock.pace;
+  const { page, done } = await setup(true, { empty: true });
+  try {
+    mock.pace = { think: 1600, row: 160, tool: 300 };
+    await page.waitForSelector('.chat-empty.float');
+    await page.tap('#msg'); await keyboard(page); await page.waitForTimeout(400);
+    await page.fill('#msg', 'six runs, gym eight times, music five times, rentletter eight times, date night once, see mom five times');
+    await page.waitForTimeout(150);
+    await record(page);
+    await page.tap('#dock .send');
+    await page.waitForFunction(() => document.querySelector('.goals-card .btn.primary'), null, { timeout: 15000 });
+    await page.waitForTimeout(2200);
+    const F = await recorded(page);
+    const at = F.findIndex(f => f.value === '');
+    assert.ok(at >= 0, 'sent');
+    for (const f of F) assert.ok(f.same && f.dock.seen && f.dock.opacity === 1 && Math.abs(f.dock.bottom - f.visible) <= 1, 'the composer is flush on the keyboard on every frame');
+    for (const f of F.slice(at)) assert.ok(f.users === 1 && f.user.seen && f.user.opacity === 1, 'the message is in the thread from the frame the composer clears');
+    assert.equal(F.slice(0, at).some(f => f.users), false);
+    // The empty state fades: seen after the send, at less and less, then gone.
+    const fade = F.slice(at).filter(f => f.empty).map(f => f.empty.opacity);
+    assert.ok(fade.length >= 4 && fade.every((o, i) => !i || o <= fade[i - 1] + .01) && fade.some(o => o > .1 && o < .9), `the empty state fades, ${fade.map(o => o.toFixed(2))}`);
+    // Waiting: something is always in view, and the words follow the server's steps.
+    const wait = F.slice(at).filter(f => f.wait);
+    assert.ok(wait.length > 10 && wait.every(f => f.say.seen && (f.stage || f.cards.length)), 'the waiting line always says something');
+    assert.deepEqual([...new Set(F.map(f => f.stage).filter(Boolean))], ['Sending', 'Reading your message', 'Checking your ten days']);
+    // The brief's place never changes size, so nothing under it moves when it comes in.
+    assert.equal(most(F, f => f.brief.h), 0, 'the brief keeps its place');
+    assert.equal(F[0].briefLine, null); assert.ok(F.at(-1).briefLine.seen, 'and the brief comes in there');
+    const inThread = get => f => get(f).top + f.scroll;
+    assert.equal(Math.round(most(F, inThread(f => f.header))), 0, 'the header does not move in the page');
+    // The message settles from 10 px below its place and nothing in the thread moves after that.
+    assert.ok(most(F.slice(at), inThread(f => f.user)) <= 10, 'the message never jumps');
+    // The card: its frame first, one card the whole way, always in the same place, rows a few at a time.
+    const first = F.findIndex(f => f.cards.length), C = F.slice(first);
+    assert.ok(C[0].rows === 0, 'the frame comes before any row');
+    for (const f of C) assert.ok(f.cards.length === 1 && f.cards[0].seen, 'one card, on every frame');
+    assert.ok(most(C, f => f.cards[0].top + f.scroll) <= 6, `the card stays where its frame was, ${most(C, f => f.cards[0].top + f.scroll)}`);
+    assert.ok(most(C, f => f.cards[0].h) <= 40, `the card never changes height at once, ${most(C, f => f.cards[0].h)}`);
+    // All but the two trim buttons, whose place is added once the goals are seen to be too many.
+    const lows = C.slice(20).map(f => f.cards[0].h), final = C.at(-1).cards[0].h;
+    assert.ok(Math.min(...lows) >= final - 64 - 24 && Math.max(...lows) <= final + 24, `the frame opens at about its final height, ${Math.min(...lows)} to ${Math.max(...lows)} for ${final}`);
+    const counts = [...new Set(C.map(f => f.rows))];
+    assert.deepEqual(counts, [0, 1, 2, 3, 4, 5, 6], 'the rows come one by one');
+    const full = C.findIndex(f => f.rows === 6), load = C.findIndex(f => /breathe|Full|full/.test(f.meter));
+    assert.ok(load > full, 'the load meter is last');
+    // The view: only ever down, in small steps, ending with the newest content just above the composer.
+    const S = F.slice(at).map(f => f.scroll);
+    assert.ok(S.every((y, i) => !i || y >= S[i - 1] - 1), `the view never goes back, ${JSON.stringify(F.slice(at).filter((f, i, l) => i && f.scroll < l[i - 1].scroll - 1).slice(0, 12).map(f => [Math.round(f.t - F[at].t), Math.round(f.scroll), Math.round(f.end), Math.round(f.cards[0] ? f.cards[0].h : 0), f.rows, f.meter]))}`);
+    assert.ok(most(F.slice(at), f => f.scroll) <= 140, `the view glides, ${most(F.slice(at), f => f.scroll)}`);
+    assert.ok(F.at(-1).end - F.at(-1).scroll <= 2 && F.at(-1).cards[0].bottom <= F.at(-1).dock.top, 'the card ends above the composer');
+  } finally { mock.pace = pace; await done(); }
+});
+
+test('frame by frame: a plan arrives in its frame, and folding the card above moves nothing', async t => {
+  if (why) return t.skip(why);
+  const pace = mock.pace;
+  const { page, done } = await setup(true, { empty: true });
+  try {
+    await page.waitForSelector('.chat-empty.float');
+    const idle = () => page.waitForFunction(() => !document.querySelector('#chat[aria-busy]') && !document.querySelector('.say .mk.live'));
+    await page.fill('#msg', 'four runs, gym three times, music twice'); await page.tap('#dock .send'); await idle();
+    await page.waitForTimeout(1500);
+    mock.pace = { think: 300, row: 50, tool: 900 };
+    await page.fill('#msg', 'plan it');
+    await record(page);
+    await page.tap('#dock .send');
+    await page.waitForSelector('[data-a=confirm]'); await page.waitForTimeout(1500);
+    const F = await recorded(page), C = F.slice(F.findIndex(f => f.cards.length && f.users === 2));
+    for (const f of C) assert.ok(f.cards.length === 1 && f.cards[0].seen, 'one card, on every frame');
+    assert.ok(most(C, f => f.cards[0].h) <= 40, 'the plan fills its frame');
+    assert.ok(Math.abs(C[0].cards[0].h - C.at(-1).cards[0].h) <= 50, `the frame opens at about its final height, ${C[0].cards[0].h} and ${C.at(-1).cards[0].h}`);
+    assert.ok(most(F, f => f.dock.bottom) === 0, 'the composer does not move');
+    // The goals card above folds to a chip when the plan comes: on the screen the message stays put.
+    assert.ok(most(C, f => f.user.top) <= 45, `the thread does not jump, ${most(C, f => f.user.top)}`);
+  } finally { mock.pace = pace; await done(); }
+});

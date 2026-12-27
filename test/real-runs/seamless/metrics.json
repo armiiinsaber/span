@@ -1,0 +1,33 @@
+{
+ "model": "claude-opus-5-5",
+ "date": "2026-12-27",
+ "runs": [
+  {
+   "run": 1,
+   "scenarios": [
+    {
+     "name": "1 full dump",
+     "pass": true,
+     "fails": []
+    }
+   ]
+  }
+ ],
+ "turns": [
+  {
+   "run": 1,
+   "scenario": "1 full dump",
+   "said": "In the next 10 days I want at least one ",
+   "ttfw": 6.012,
+   "total": 13.895,
+   "input": 525,
+   "output": 1793,
+   "cacheWrite": 0,
+   "cacheRead": 8415,
+   "cost": 0.0396,
+   "rounds": 1,
+   "corrections": [],
+   "plan_check": []
+  }
+ ]
+}

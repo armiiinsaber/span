@@ -16,11 +16,13 @@ function scripted(replies) {
       stream(params) {
         calls.push(JSON.parse(JSON.stringify(params)));
         const reply = replies.shift();
-        let onText = () => {};
+        const on = {};
+        const onText = w => on.text && on.text(w);
         return {
-          on(e, cb) { if (e === 'text') onText = cb; return this; },
+          on(e, cb) { on[e] = cb; return this; },
           abort() {},
           async finalMessage() {
+            for (const [e, ...a] of reply.stream || []) on[e](...a);
             if (reply.fail) throw reply.fail;
             for (const w of (reply.text || '').split(/(?<= )/)) onText(w);
             const content = [];
@@ -33,7 +35,9 @@ function scripted(replies) {
     },
   };
 }
-const collect = async (client, b) => { const ev = []; await runChat(client, b, (e, d) => ev.push([e, d])); return ev; };
+// What the app is told while a turn is worked out, apart from what the turn comes to.
+const PROGRESS = ['stage', 'card', 'row'];
+const collect = async (client, b) => { const ev = []; await runChat(client, b, (e, d) => { if (!PROGRESS.includes(e)) ev.push([e, d]); }); return ev; };
 
 test('streams text in order and removes dashes used as punctuation', async () => {
   const ev = await collect(scripted([{ text: 'Two runs \u2014 easy ones.' }]), body());
@@ -177,7 +181,7 @@ test('output ceilings by kind of turn, and a turn that hits one stops with the r
   } } };
   const logs = [];
   const ev = [];
-  await runChat(cut, body(), (e, d) => ev.push([e, d]), { log: m => logs.push(m) });
+  await runChat(cut, body(), (e, d) => { if (!PROGRESS.includes(e)) ev.push([e, d]); }, { log: m => logs.push(m) });
   await runChat(cut, body({ phase: 'live', current_day: 3 }), () => {}, { log: () => {} });
   await runChat(cut, body({ phase: 'review', event: { kind: 'review' }, message: null }), () => {}, { log: () => {} });
   assert.deepEqual(seen, [CEILING.plan, CEILING.normal, CEILING.review]);
@@ -207,7 +211,7 @@ const goal = (id, target) => ({ op: 'add', id, name: id, type: 'do', tag: '', ta
 // 8 + 8 + 8 + 5 sessions and the two runs over 9 days: well past 3 a day.
 const tooMuch = ['update_goals', { changes: [goal('gym', 8), goal('music', 8), goal('work', 8), goal('read', 5)] }];
 const trim = ['suggest_trim', { trims: [{ goal_id: 'gym', requested: 8, suggested: 5 }, { goal_id: 'music', requested: 8, suggested: 4 }], reason: 'Too full' }];
-const withLog = async (client, b) => { const ev = [], logs = []; await runChat(client, b, (e, d) => ev.push([e, d]), { log: m => logs.push(m) }); return { ev, logs }; };
+const withLog = async (client, b) => { const ev = [], logs = []; await runChat(client, b, (e, d) => { if (!PROGRESS.includes(e)) ev.push([e, d]); }, { log: m => logs.push(m) }); return { ev, logs }; };
 
 test('goals past a comfortable load with no trim get one follow up that asks for it, and the card joins the turn', async () => {
   const client = scripted([{ text: 'All added.', tools: [tooMuch] }, { tools: [trim] }]);
@@ -265,7 +269,7 @@ test('over the load, a follow up that still brings no trim loses the offer, what
 test('a follow up that fails outright takes the offer with it, and the error still comes through', async () => {
   const client = scripted([{ text: 'All added. Here is a lighter version.', tools: [tooMuch] }, { fail: new Error('down') }]);
   const ev = [];
-  await assert.rejects(runChat(client, body(), (e, d) => ev.push([e, d])), /down/);
+  await assert.rejects(runChat(client, body(), (e, d) => { if (!PROGRESS.includes(e)) ev.push([e, d]); }), /down/);
   assert.deepEqual(ev.at(-1), ['replace', { text: 'All added.' }]);
 });
 
@@ -309,4 +313,46 @@ test('no follow up when a trim came, one is waiting, it was just answered, or a 
     assert.deepEqual(logs, []);
     assert.equal(ev.some(e => e[0] === 'replace'), false);
   }
+});
+
+const newGoal = (id, extra = {}) => ({ op: 'add', id, name: id, type: 'do', tag: '', target: 2, icon: 'gym', category: 'body', energy: 'heavy', social: 'no', fun: 'no', time_of_day: 'any', weekend: 'no', ...extra });
+const begins = block => ['streamEvent', { type: 'content_block_start', content_block: block }];
+const ends = ['streamEvent', { type: 'content_block_stop' }];
+
+test('each step is told as it starts, a card as soon as its call does, and each goal as soon as it is whole', async () => {
+  const changes = [newGoal('gym'), newGoal('swim'), newGoal('Bad Id'), newGoal('walk', { name: 'Walk \u2014 slow' })];
+  const ev = [];
+  await runChat(scripted([{
+    text: 'Added.', tools: [['update_goals', { changes: changes.filter(c => c.id !== 'Bad Id') }]],
+    stream: [
+      begins({ type: 'thinking' }), ends,
+      begins({ type: 'tool_use', name: 'update_goals' }),
+      // The newest goal is still being written: only the ones before it are shown.
+      ['inputJson', '', { changes: [{ op: 'add', id: 'gy' }] }],
+      ['inputJson', '', { changes: changes.slice(0, 2) }],
+      ['inputJson', '', { changes }], ends,
+    ],
+  }]), body(), (e, d) => ev.push([e, d]));
+  assert.deepEqual(ev.map(([e, d]) => (e === 'stage' ? d.step : e === 'card' ? `card ${d.kind}` : e === 'row' ? `row ${d.id}` : e)),
+    ['read', 'think', 'goals', 'card goals', 'row gym', 'row swim', 'row walk', 'text', 'check', 'goals']);
+  // A row is what the card will say, so it never changes when the card lands.
+  const landed = ev.find(e => e[0] === 'goals')[1].changes;
+  assert.deepEqual(ev.filter(e => e[0] === 'row').map(e => e[1]), landed);
+});
+
+test('a retry, a better plan and a trim that has to be asked for each say so', async () => {
+  const steps = async (replies, b) => { const out = []; await runChat(scripted(replies), b, (e, d) => { if (e === 'stage') out.push(d.step); }); return out; };
+  const plan = days => ['propose_schedule', { occurrences: days.map(day => ({ goal_id: 'run', day, detail: '' })), summary: 'x' }];
+  assert.deepEqual(await steps([{ text: 'Here.', tools: [plan([3, 3])] }, { tools: [plan([3, 7])] }], body()), ['read', 'check', 'fix', 'check']);
+  assert.deepEqual(await steps([{ text: 'Here is a lighter version.' }, { text: 'Here.' }], body()), ['read', 'check']);
+});
+
+test('a call that is not valid JSON is asked for once more, and progress never breaks a turn', async () => {
+  const bad = () => ({ fail: new Error('Unable to parse tool parameter JSON from model') });
+  const client = scripted([bad(), { text: 'Added.', tools: [['update_goals', { changes: [newGoal('gym')] }]], stream: [begins({ type: 'tool_use', name: 'update_goals' }), ['inputJson', '', { changes: [null, 7, newGoal('gym')] }], ends] }]);
+  const ev = await collect(client, body());
+  assert.equal(client.calls.length, 2);
+  assert.deepEqual(ev.map(e => e[0]), ['text', 'goals']);
+  await assert.rejects(collect(scripted([bad(), bad()]), body()), /JSON/);
+  assert.equal((await collect(scripted([{ text: 'x', tools: [['update_goals', { changes: [null] }]] }, { tools: [['update_goals', { changes: [newGoal('gym')] }]] }]), body())).at(-1)[0], 'goals');
 });

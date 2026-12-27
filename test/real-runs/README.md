@@ -1,6 +1,30 @@
 # Real runs
 
-## Latest: the trim follow up with nothing forced, scenarios 1 and 19 once, on Opus 5.5 at low effort
+## Latest: seeing the turn as it happens, scenario 1 once, on Opus 5.5 at low effort
+
+In `seamless/`, run on 2026-12-27 after the server began to say each step as it starts, and to send each goal as soon as it is written.
+
+| Scenario | Run 1 |
+|---|---|
+| 1 full dump | pass |
+
+The first word came at 6.0 s and the turn ended at 13.9 s. The trim card came with the first reply.
+
+The same message was then sent from the app itself in WebKit, on the version before (v29) and after (v30), with the real API. Times are seconds from the tap on send. In the second pair the session check was held for 5 seconds, to copy a sleeping server.
+
+| | v29 | v30 | v29, held | v30, held |
+|---|---|---|---|---|
+| First status text | none | 0.01 | 0.8 | 0.01 |
+| First word | 7.5 | 8.0 | 11.3 | 7.1 |
+| Card in place | 15.4 | 8.4 | 19.2 | 7.8 |
+| First goal on it | 15.4 | 9.2 | 19.2 | 8.7 |
+| Card complete | 15.4 | 15.8 | 19.2 | 15.2 |
+
+Each column is one run, and how long Claude thinks before the first word changes by a second or two between runs. That time is not shorter in v30. What changed is that nothing waits on the session check, and that the card is there from its first moment.
+
+Spend was $0.56 in all, with the probes that showed when the goals arrive: $0.04 for the scenario and $0.52 for the rest.
+
+## Earlier: the trim follow up with nothing forced, scenarios 1 and 19 once, on Opus 5.5 at low effort
 
 In `auto-trim/`, run on 2026-12-27 after every request went to `tool_choice` auto, since Opus 5.5 turns away a request that forces a tool.
 
