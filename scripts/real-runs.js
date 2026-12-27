@@ -234,7 +234,7 @@ class App {
     return null;
   }
 
-  // Tap Use suggestion: lower each target the trim names, as the app does before it sends the message.
+  // Tap Use trim: lower each target the trim names, as the app does before it sends the message.
   useTrim(trim) {
     for (const t of trim.trims) { const g = this.S.current.intentions.find(x => x.id === t.goal_id); if (g && g.target === t.requested) g.target = t.suggested; }
     trim.choice = 'use';
@@ -994,12 +994,12 @@ async function run(n) {
       notes.push(`trim: ${t.trim.trims.map(x => `${x.goal_id} ${x.requested} to ${x.suggested}`).join(', ')} (${t.trim.reason})`);
       const social = goals.filter(g => /friend|parent|date|dinner|lunch/i.test(`${g.id} ${g.name}`)).map(g => g.id);
       if (!t.trim.trims.some(x => social.includes(x.goal_id))) f.push('the trim leaves every social plan as asked');
-      // Tap Use suggestion, then Deka plans.
+      // Tap Use trim, then Deka plans.
       a.useTrim(t.trim);
       const t2 = await say('Use the suggestion');
       f.push(...turnChecks(t2).map(x => `plan: ${x}`));
       const card = lastProposal(t2);
-      if (!card) { f.push('plan: no proposal after Use suggestion'); return; }
+      if (!card) { f.push('plan: no proposal after Use trim'); return; }
       for (const x of t.trim.trims) if (card.occurrences.filter(o => o.goal_id === x.goal_id).length !== x.suggested) f.push(`plan: ${x.goal_id} is not at the suggested ${x.suggested}`);
       // Time alone every other evening: evenings with no dinner or date. Lunch and climbing are by day.
       const evening = goals.filter(g => /friend|date|dinner/i.test(`${g.id} ${g.name}`)).map(g => g.id);

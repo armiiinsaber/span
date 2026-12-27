@@ -99,6 +99,11 @@ try {
   --t-large: 2rem; --t-title1: 1.647rem; --t-title2: 1.294rem; --t-title3: 1.176rem;
   --t-headline: 1rem; --t-body: 1rem; --t-callout: .941rem; --t-subhead: .882rem; --t-footnote: .765rem;
   --t-caption1: max(11px, .706rem); --t-caption2: max(11px, .647rem);
+  /* Words on buttons grow with the text size setting up to where the longest still fits on one line. */
+  --t-btn: min(var(--t-body), min(100vw - 90px, 276px) / 8.2);
+  --t-btn-long: min(var(--t-body), (100vw - 90px) / 12.8);
+  --t-link: min(var(--t-subhead), min(100vw - 56px, 300px) / 13.5);
+  --t-chip: min(var(--t-footnote), (100vw - 78px - 1rem) / 12.6);
   /* Motion: a spring for things that move into place, and a quick ease for feedback. */
   --spring: linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 19.4%, 1.067, 1.089 25%, 1.088 27.5%, 1.024 36.1%, 1.002 41.6%, .993 46.6%, 1.001 63.3%, 1);
 }
@@ -271,9 +276,13 @@ body.toasting main { padding-bottom: calc(max(var(--shell-kb), var(--tabs-top) *
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 50px; padding: 0 20px; border-radius: 14px;
   background: var(--press); color: var(--ink);
-  font-size: var(--t-body); font-weight: 600;
+  font-size: var(--t-btn); font-weight: 600; white-space: nowrap;
   transition: background .2s var(--ease), transform .25s var(--spring);
 }
+.stack .btn { font-size: var(--t-btn-long); }
+/* Two side by side while both fit in full. When they do not, each takes a whole line. */
+.pair { display: flex; flex-wrap: wrap; gap: 8px; }
+.pair .btn { flex: none; min-width: min(100%, (var(--need) - 100%) * 999); }
 .btn:active { background: var(--hairline); transform: scale(.97); }
 .btn.primary { background: var(--ink); color: var(--paper); }
 .btn.primary:active { background: color-mix(in srgb, var(--ink) 82%, var(--paper)); }
@@ -282,7 +291,7 @@ body.toasting main { padding-bottom: calc(max(var(--shell-kb), var(--tabs-top) *
 .link {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: var(--tap); min-width: var(--tap); padding: 0 8px;
-  font-size: var(--t-subhead); color: var(--ink-soft);
+  font-size: var(--t-link); color: var(--ink-soft); white-space: nowrap;
   text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 5px;
 }
 .link:active { color: var(--accent-ink); }
@@ -309,11 +318,18 @@ body.toasting main { padding-bottom: calc(max(var(--shell-kb), var(--tabs-top) *
 /* The brief: pinned under the status bar, one quiet line until tapped. */
 .brief-slot { position: sticky; top: calc(var(--safe-t) + 6px); z-index: 6; margin: 0 0 10px; min-height: calc(var(--tap) + 2px); }
 /* Its place is kept from the start of a deka, so the thread never moves when the brief comes in. */
-.brief-slot:empty { pointer-events: none; }
+.brief-slot:empty, .brief-slot.away { pointer-events: none; }
+/* No room for the brief and the buttons waiting under it: it steps out until there is. */
+.brief-slot .brief { transition: opacity .2s var(--ease), visibility 0s; }
+.brief-slot.away .brief { opacity: 0; visibility: hidden; transition: opacity .2s var(--ease), visibility 0s .2s; }
 .brief { border-radius: 18px; box-shadow: var(--glass-shine), var(--glass-shadow); overflow: hidden; }
 /* Open, it holds a list: solid, so the thread never shows through. */
 .brief.open { background: var(--surface); }
 .brief-line { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--tap); padding: 0 14px 0 16px; font-size: var(--t-subhead); font-weight: 600; text-align: left; }
+.brief-line { font-size: min(var(--t-subhead), (100vw - 76px - 1rem) / 8.4); }
+/* One line: parts that do not fit are left out whole, and are all there once it opens. */
+.bl { display: flex; flex-wrap: wrap; min-width: 0; height: 1.5em; line-height: 1.5; overflow: hidden; }
+.bl > span { white-space: pre; }
 .brief-line svg, .fold svg, .chip-card svg { width: 1rem; height: 1rem; flex: none; color: var(--ink-soft); transform: rotate(90deg); transition: transform .25s var(--ease); }
 .brief.open .brief-line svg, .fold[aria-expanded="true"] svg, .cardchip.open .chip-card svg { transform: rotate(-90deg); }
 .brief-body { padding: 0 16px 12px; max-height: 60dvh; overflow-y: auto; overscroll-behavior: contain; }
@@ -327,11 +343,11 @@ body.toasting main { padding-bottom: calc(max(var(--shell-kb), var(--tabs-top) *
 .bn small, .gsub { display: block; font-size: var(--t-caption1); color: var(--ink-soft); }
 .bv { color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Older messages, folded into one line. */
-.fold { align-self: center; display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 14px; border-radius: 22px; font-size: var(--t-footnote); color: var(--ink-soft); }
+.fold { align-self: center; display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 14px; border-radius: 22px; font-size: var(--t-chip); white-space: nowrap; color: var(--ink-soft); }
 .fold:active { background: var(--press); }
 /* A settled card as a chip. */
 .cardchip { margin-top: 10px; }
-.chip-card { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 12px 0 14px; border-radius: 22px; border: 1px solid var(--hairline); font-size: var(--t-footnote); color: var(--ink-soft); }
+.chip-card { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 12px 0 14px; border-radius: 22px; border: 1px solid var(--hairline); font-size: var(--t-chip); white-space: nowrap; color: var(--ink-soft); }
 .chip-card:active { background: var(--press); }
 .cardchip.open .card { margin-top: 8px; }
 /* A fixed commitment: ringed in ink with a pin, its time beside it. */
@@ -346,7 +362,7 @@ body.toasting main { padding-bottom: calc(max(var(--shell-kb), var(--tabs-top) *
 .msg-error { margin-top: 10px; font-size: var(--t-subhead); }
 .msg-error span { display: block; }
 .msg-error .why { margin: 4px 0 0; color: var(--ink-soft); text-wrap: balance; }
-.msg-error .row, .recap-note .row { display: flex; gap: 8px; margin-top: 10px; }
+.msg-error .row, .recap-note .row { --need: calc(7.4 * var(--t-btn) + 90px); margin-top: 10px; }
 .list.health .setting { align-items: flex-start; }
 .list.health .hn { font-size: var(--t-footnote); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: normal; overflow-wrap: anywhere; padding-top: 2px; }
 .list.health .hv { text-align: right; font-weight: 600; white-space: normal; }
@@ -381,16 +397,19 @@ body.toasting main { padding-bottom: calc(max(var(--shell-kb), var(--tabs-top) *
 .card ul { list-style: none; margin: 0; padding: 0; }
 .card .lines li { position: relative; padding: 3px 0 3px 16px; font-size: var(--t-subhead); }
 .card .lines li::before { content: ''; position: absolute; left: 1px; top: .78em; width: 6px; height: 6px; border-radius: 50%; border: 1.25px solid var(--ink); }
-.card .row { display: flex; gap: 8px; margin-top: 12px; }
-.card .row .btn { flex: 1; }
+.card .row { --need: calc(9.7 * var(--t-btn) + 58px); margin-top: 12px; }
+.card .row .btn { flex: 1; padding: 0 12px; }
 .card .state { margin-top: 10px; font-size: var(--t-footnote); color: var(--ink-soft); display: flex; align-items: center; gap: 6px; }
 .card .state svg { width: .82rem; height: .82rem; }
 .card.quiet { opacity: .72; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
   min-height: var(--tap); padding: 0 14px; border-radius: 22px; border: 1px solid var(--hairline);
-  display: inline-flex; align-items: center; gap: 8px; font-size: var(--t-subhead);
+  display: inline-flex; align-items: center; gap: 8px; font-size: min(var(--t-subhead), 8vw);
+  max-width: 100%; white-space: nowrap;
 }
+.cn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chip i { flex: none; }
 .chip i { width: .6rem; height: .6rem; border-radius: 50%; border: 1.5px solid var(--ink); }
 .chip.done i { background: var(--green); }
 .chip.missed { color: var(--ink-soft); }
@@ -651,7 +670,7 @@ input:autofill, input:autofill:hover, input:autofill:focus, input:autofill:activ
 .auth .btn { margin-top: 4px; }
 /* Sign in with Apple and Sign in with Google, as each company asks for them. */
 .oauth { display: grid; gap: 10px; margin-top: 6px; }
-.apple-btn, .google-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 44px; border-radius: 22px; font-weight: 600; font-size: 17px; }
+.apple-btn, .google-btn { white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 44px; border-radius: 22px; font-weight: 600; font-size: 17px; }
 .apple-btn { background: #000; color: #fff; font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; }
 .apple-btn svg { width: 15px; height: 19px; }
 .google-btn { background: #fff; color: #1F1F1F; border: 1px solid #747775; font-family: 'Roboto', 'Figtree', Arial, sans-serif; font-weight: 500; font-size: 14px; min-height: 40px; }
@@ -661,8 +680,8 @@ input:autofill, input:autofill:hover, input:autofill:focus, input:autofill:activ
 [data-theme="dark"] .google-btn { background: #131314; color: #E3E3E3; border-color: #8E918F; }
 .apple-btn:active, .google-btn:active { opacity: .85; }
 /* The account rows in Profile. */
-.list.account .setting { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) auto; gap: 0 12px; align-items: center; }
-.list.account .sl { font-size: var(--t-footnote); color: var(--ink-soft); }
+.list.account .setting { display: grid; grid-template-columns: min(5.5em, 34%) minmax(0, 1fr) auto; gap: 0 12px; align-items: center; }
+.list.account .sl { font-size: min(var(--t-footnote), 5.4vw); color: var(--ink-soft); }
 .list.account .sv { overflow-wrap: anywhere; white-space: normal; }
 .list.account .link { margin-right: -8px; }
 .intro .mk { margin-bottom: 26px; }
@@ -722,10 +741,10 @@ body.kb .dock::after {
 /* A small menu over the page: long press on a message, or the plus in the composer. */
 .ctx-catch { position: fixed; inset: 0; z-index: 58; }
 .ctx { position: fixed; z-index: 59; min-width: 196px; padding: 5px; border-radius: 18px; box-shadow: var(--glass-shine), var(--glass-shadow); animation: menu-in .22s var(--spring) both; }
-.ctx button { display: flex; align-items: center; justify-content: space-between; gap: 28px; width: 100%; min-height: var(--tap); padding: 0 14px; border-radius: 13px; font-size: var(--t-body); text-align: left; }
+.ctx button { display: flex; align-items: center; justify-content: space-between; gap: 28px; width: 100%; min-height: var(--tap); padding: 0 14px; border-radius: 13px; font-size: min(var(--t-body), 9vw); white-space: nowrap; text-align: left; }
 .ctx button:active { background: var(--press); }
 .ctx button + button { box-shadow: 0 -.5px 0 var(--hairline); }
-.ctx svg { width: 1.2rem; height: 1.2rem; fill: currentColor; }
+.ctx svg { flex: none; width: 1.2em; height: 1.2em; fill: currentColor; }
 @keyframes menu-in { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
 .bubble.held { transform: scale(.97); transition: transform .25s var(--spring); }
 /* Attachments: thumbnails above the text field, and in the bubble once sent. */
@@ -778,11 +797,11 @@ nav.tabs button[aria-current="page"] { background: color-mix(in srgb, var(--pape
   max-width: 588px; margin: 0 auto;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   min-height: 52px; padding: 4px 6px 4px 20px; border-radius: 26px;
-  color: var(--ink); font-size: var(--t-subhead);
+  color: var(--ink); font-size: min(var(--t-subhead), 8vw);
   animation: rise .35s var(--ease) both;
 }
 body.no-tabs .toast { bottom: calc(var(--safe-b) + 16px); }
-.toast button { min-height: var(--tap); padding: 0 14px; border-radius: 22px; color: var(--accent-ink); font-weight: 600; font-size: var(--t-body); }
+.toast button { min-height: var(--tap); padding: 0 14px; border-radius: 22px; color: var(--accent-ink); font-weight: 600; font-size: min(var(--t-body), 8vw); white-space: nowrap; }
 .toast button:active { background: var(--press); }
 
 /* Bottom sheet */
@@ -810,15 +829,15 @@ body.no-tabs .toast { bottom: calc(var(--safe-b) + 16px); }
 .sheet h2 { font-size: var(--t-title2); font-weight: 600; line-height: 1.15; letter-spacing: -.01em; }
 .sheet h2:focus { outline: none; }
 .sheet h2 .sheet-sub { display: block; font-size: var(--t-footnote); font-weight: 400; color: var(--ink-soft); margin-top: 2px; letter-spacing: 0; }
-.sheet .form { display: grid; gap: 18px; padding-bottom: 8px; }
-.seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 6px; }
+.sheet .form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding-bottom: 8px; }
+.seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr)); gap: 6px; }
 /* Segments look like the buttons: rounded and soft, the chosen one solid ink like the main button. */
-.seg button { min-height: var(--tap); padding: 0 12px; border-radius: 14px; background: var(--press); color: var(--ink); font-size: var(--t-subhead); font-weight: 600; white-space: nowrap; transition: background .2s var(--ease), color .2s var(--ease), transform .25s var(--spring); }
+.seg button { min-height: var(--tap); padding: 0 12px; border-radius: 14px; background: var(--press); color: var(--ink); font-size: min(var(--t-subhead), (100vw - 100px) / 6.5); font-weight: 600; white-space: nowrap; transition: background .2s var(--ease), color .2s var(--ease), transform .25s var(--spring); }
 .seg button:active { transform: scale(.97); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 .stepper { display: flex; align-items: center; justify-content: space-between; }
 .stepper .ctl { display: flex; align-items: center; gap: 10px; }
-.stepper .val { font-size: var(--t-title2); font-weight: 600; min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper .val { font-size: min(var(--t-title2), 11vw); font-weight: 600; min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
 .stepper .icon-btn { border: 1px solid var(--ink); font-size: var(--t-title3); }
 .stepper .icon-btn[disabled] { opacity: .3; }
 .pick { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
@@ -841,8 +860,8 @@ body.no-tabs .toast { bottom: calc(var(--safe-b) + 16px); }
 .msg.recap .eyebrow { display: block; margin-bottom: 4px; }
 .recap-note { font-size: var(--t-subhead); color: var(--ink-soft); }
 .menu { list-style: none; margin: 0 0 8px; padding: 0; border-top: 1px solid var(--hairline); }
-.menu button { display: flex; width: 100%; justify-content: space-between; align-items: center; min-height: 60px; font-size: var(--t-body); border-bottom: 1px solid var(--hairline); text-align: left; }
-.menu svg { width: 1.06rem; height: 1.06rem; color: var(--ink-soft); }
+.menu button { display: flex; width: 100%; justify-content: space-between; align-items: center; min-height: 60px; font-size: min(var(--t-body), 12vw); white-space: nowrap; border-bottom: 1px solid var(--hairline); text-align: left; }
+.menu svg { flex: none; width: 1.06em; height: 1.06em; color: var(--ink-soft); }
 
 .fade { animation: rise .6s var(--ease) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -1592,7 +1611,7 @@ function goalRows(span, { live = false, editable = false, target = 'current' } =
 
 /* The goals card. Every goal Deka saved this turn as one aligned row: icon, name, and its count as
    dots. A suggested trim shows the dots it would cut as faded outlines, and a meter shows how full the
-   days are before and after. Use suggestion and Keep mine answer it. */
+   days are before and after. Use trim and Keep mine answer it. */
 const CATEGORY_ORDER = ['people', 'fun', 'body', 'mind', 'work', 'rest'];
 const COMFY = 3;
 const loadWord = n => n <= 2.5 ? 'Room to breathe' : n <= 3.5 ? 'Full' : 'Very full';
@@ -1613,7 +1632,7 @@ function latestTrim(span) {
   for (const m of [...(span.chat || [])].reverse()) for (const c of [...(m.cards || [])].reverse()) if (c.type === 'goals' && c.trim) return c;
   return null;
 }
-const PH_ROW = '<div class="row ph-row ph" aria-hidden="true"><span class="btn"></span><span class="btn"></span></div>';
+const PH_ROW = '<div class="row pair ph-row ph" aria-hidden="true"><span class="btn"></span><span class="btn"></span></div>';
 const phRows = n => Array.from({ length: Math.max(0, n) }, (_, k) => `<li class="gr ph${k % 2 ? ' gap' : ''}" data-k="ph${k}" aria-hidden="true"><span class="s"></span><span class="gname"><i class="bar-ph" style="width:${[46, 34, 52, 40][k % 4]}%"></i></span><span></span></li>`).join('');
 // The frame of a plan on its way: ten days, as many pale sessions as a full day is likely to hold.
 function planFrame(frame, turn) {
@@ -1663,7 +1682,7 @@ function goalsCard(msg, card, i, readonly) {
   // A trim on its way keeps the place of its two buttons.
   if (!choice && !open && (card.frame ? card.frame.trim : card.trimming)) actions = PH_ROW;
   else if (choice) actions = `<div class="state">${choice === 'use' ? 'Trim applied' : 'Kept your numbers'}</div>`;
-  else if (open) actions = `<div class="row"><button class="btn primary" data-a="trim-use" data-m="${msg.id}" data-c="${i}">Use suggestion</button><button class="btn" data-a="trim-keep" data-m="${msg.id}" data-c="${i}">Keep mine</button></div>`;
+  else if (open) actions = `<div class="row pair"><button class="btn primary" data-a="trim-use" data-m="${msg.id}" data-c="${i}">Use trim</button><button class="btn" data-a="trim-keep" data-m="${msg.id}" data-c="${i}">Keep mine</button></div>`;
   const inactive = card.trim && !choice && !open && !readonly;
   return `<div class="card goals-card${card.fresh ? ' fresh' : ''}${inactive ? ' quiet' : ''}">${meter}<ul class="gt" aria-label="Goals">${lis}</ul>${actions}</div>`;
 }
@@ -2046,7 +2065,7 @@ function cardBody(msg, card, i, readonly) {
       const word = st === 'done' ? 'done' : st === 'missed' ? 'missed' : 'open';
       return readonly || !o
         ? `<span class="chip ${word}"><i></i>${esc(name)} ${word}</span>`
-        : `<button class="chip ${word}" data-a="log-flip" data-m="${msg.id}" data-c="${i}" data-k="${k}" aria-label="${esc(`${name}, ${word}. Tap to change`)}"><i></i>${esc(name)} ${word}</button>`;
+        : `<button class="chip ${word}" data-a="log-flip" data-m="${msg.id}" data-c="${i}" data-k="${k}" aria-label="${esc(`${name}, ${word}. Tap to change`)}"><i></i><span class="cn">${esc(name)}</span> ${word}</button>`;
     }).join('');
     return `<div class="card"><span class="eyebrow">Day ${card.day}</span><div class="chips">${chips}</div></div>`;
   }
@@ -2076,7 +2095,7 @@ function cardBody(msg, card, i, readonly) {
     const state = card.status === 'confirmed' ? `<div class="state">${I.tick}Confirmed</div>`
       : card.status === 'replaced' ? '<div class="state">Replaced by a newer plan</div>'
       : card.status === 'stale' ? '<div class="state">Out of date. Ask Deka&nbsp;again.</div>'
-      : readonly ? '' : `<div class="row"><button class="btn primary" data-a="confirm" data-m="${msg.id}" data-c="${i}">Confirm</button><button class="btn" data-a="tweak">Tweak</button></div>`;
+      : readonly ? '' : `<div class="row pair"><button class="btn primary" data-a="confirm" data-m="${msg.id}" data-c="${i}">Confirm</button><button class="btn" data-a="tweak">Tweak</button></div>`;
     return `<div class="card proposal${card.status === 'replaced' || card.status === 'stale' ? ' quiet' : ''}" data-card="${esc(card.id || '')}"${moved ? ' data-base="1"' : ''}><span class="eyebrow">${card.target === 'next' ? 'Next deka' : 'Proposed plan'}</span>
       ${stripCompact(sessions, { today, open, tap, sort: byGoal(span) })}${panel}
       ${line ? `<p class="summary">${nb(line)}</p>` : ''}${state}</div>`;
@@ -2097,7 +2116,7 @@ function msgView(msg, { readonly = false } = {}) {
   }
   if (msg.recap) {
     const busy = ui.turn && ui.turn.recap === msg;
-    const note = msg.skipped ? `<div class="recap-note" role="status"><span>${busy ? 'Writing the&nbsp;review.' : msg.skipped === 'offline' ? 'Review skipped. You were&nbsp;offline.' : "Review didn't&nbsp;load."}</span>${busy ? '' : `<div class="row"><button class="btn" data-a="review-again" data-m="${msg.id}">Try again</button></div>`}</div>` : '';
+    const note = msg.skipped ? `<div class="recap-note" role="status"><span>${busy ? 'Writing the&nbsp;review.' : msg.skipped === 'offline' ? 'Review skipped. You were&nbsp;offline.' : "Review didn't&nbsp;load."}</span>${busy ? '' : `<div class="row pair"><button class="btn" data-a="review-again" data-m="${msg.id}">Try again</button></div>`}</div>` : '';
     return `<div class="msg deka recap" id="m-${msg.id}"><span class="eyebrow">Your last deka</span>${msg.text ? `<p class="say"><span class="t">${paragraphs(msg.text)}</span></p>` : ''}${note}</div>`;
   }
   const live = ui.turn && ui.turn.msg === msg;
@@ -2124,7 +2143,7 @@ function errorView(msg) {
   const open = ui.why.has(msg.id);
   const details = msg.errorKind === 'setup' ? '<button class="btn" data-a="setup-details">Details</button>'
     : msg.category ? `<button class="btn" data-a="why" data-m="${msg.id}" aria-expanded="${open}">Details</button>` : '';
-  return `<div class="msg-error" role="alert"><span>${esc(msg.error)}</span>${open && msg.category ? `<p class="why">${nb(whyOf(msg))}</p>` : ''}<div class="row"><button class="btn" data-a="retry" data-m="${msg.id}">Try again</button>${details}</div></div>`;
+  return `<div class="msg-error" role="alert"><span>${esc(msg.error)}</span>${open && msg.category ? `<p class="why">${nb(whyOf(msg))}</p>` : ''}<div class="row pair"><button class="btn" data-a="retry" data-m="${msg.id}">Try again</button>${details}</div></div>`;
 }
 
 /* Message actions */
@@ -2463,7 +2482,7 @@ function briefView(span) {
   const rules = b.rules || [], questions = b.questions || [];
   if (!goals.length && !fixed.length && !rules.length && !questions.length) return '';
   const live = isLive(span);
-  const line = [dayNum(span) < 1 ? startsIn(span) : `Day ${briefDay(span)} of 10`, goals.length ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : '', fixed.length ? `${fixed.length} fixed` : '', questions.length ? `${questions.length} ${questions.length === 1 ? 'question' : 'questions'}` : ''].filter(Boolean).join(', ');
+  const line = [dayNum(span) < 1 ? startsIn(span) : `Day ${briefDay(span)} of 10`, goals.length ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : '', fixed.length ? `${fixed.length} fixed` : '', questions.length ? `${questions.length} ${questions.length === 1 ? 'question' : 'questions'}` : ''].filter(Boolean).map((x, i) => `<span>${i ? ', ' : ''}${esc(x)}</span>`).join('');
   const open = Boolean(ui.briefOpen);
   let body = '';
   if (open) {
@@ -2472,7 +2491,7 @@ function briefView(span) {
       ${sec('Fixed', fixed.map(g => `<li>${sIcon(g, { small: true, cls: ' fixed' })}<span class="bn">${esc(g.name)}</span><span class="bv">${esc(whenOf(span, g))}</span></li>`))}
       ${sec('Rules', rules.map(r => `<li class="bt">${nb(r)}</li>`))}${sec('Waiting on', questions.map(q => `<li class="bt">${nb(q)}</li>`))}</div>`;
   }
-  return `<section class="brief glass${open ? ' open' : ''}" aria-label="Brief"><button class="brief-line" data-a="brief" aria-expanded="${open}"><span>${esc(line)}</span>${I.chev}</button>${body}</section>`;
+  return `<section class="brief glass${open ? ' open' : ''}" aria-label="Brief"><button class="brief-line" data-a="brief" aria-expanded="${open}"><span class="bl">${line}</span>${I.chev}</button>${body}</section>`;
 }
 // Only the newest messages show; the ones before fold into one quiet line that opens in place.
 const FOLD = 10;
@@ -2661,22 +2680,33 @@ const scrollToY = y => $sc.scrollTo(0, y);
    answer, or one on its way, the card comes first: whole between the brief and the composer, or the
    toast above it, and when there is no room for all of it, its end with the buttons on it. */
 const CARD_GAP = 12;
-const briefFoot = () => { const b = $('briefSlot'); return b ? (parseFloat(getComputedStyle(b).top) || 0) + (b.querySelector('.brief-line') || b).offsetHeight : 0; };
+const briefFoot = (b = $('briefSlot')) => b ? (parseFloat(getComputedStyle(b).top) || 0) + (b.querySelector('.brief-line') || b).offsetHeight : 0;
+const headFoot = () => { const b = $('briefSlot'); return b && b.classList.contains('away') ? 0 : briefFoot(b); };
 // Layout places, so a toast or a composer on the move is read where it will be.
 const roomFoot = () => { const t = $toast.firstElementChild; return (t ? t.offsetTop : $dock.offsetTop) - $sc.offsetTop; };
 function endScroll() {
   const max = $sc.scrollHeight - $sc.clientHeight;
   if (ui.tab !== 'chat' || ui.sub || $dock.hidden) return max;
   const card = [...document.querySelectorAll('#chat > .msg:last-child .cards .card')].reverse().find(c => c.querySelector('.row, .ph'));
-  if (!card) return max;
+  makeRoom(card);
+  return card ? restAt(card, max) : max;
+}
+// Where the page rests to show a card, as above.
+function restAt(card, max = $sc.scrollHeight - $sc.clientHeight) {
   const r = card.getBoundingClientRect(), off = $sc.scrollTop - $sc.getBoundingClientRect().top;
-  const whole = r.top + off - briefFoot() - CARD_GAP, foot = r.bottom + off - roomFoot() + CARD_GAP;
+  const whole = r.top + off - headFoot() - CARD_GAP, foot = r.bottom + off - roomFoot() + CARD_GAP;
   return Math.max(0, Math.min(max, Math.max(whole, foot)));
+}
+// With large text the two buttons stack, and the brief, a toast and the keyboard can leave them no room.
+function makeRoom(card) {
+  const b = $('briefSlot'), row = card && card.querySelector('.row');
+  if (!b) return;
+  b.classList.toggle('away', Boolean(row) && row.offsetHeight + 2 * CARD_GAP > roomFoot() - briefFoot(b));
 }
 // Away from the end: buttons in view that the brief, a toast or the composer has come to cover move clear.
 function clearCard() {
   if (ui.tab !== 'chat' || ui.sub || touching || gliding || kb.raf) return;
-  const top = $sc.getBoundingClientRect().top, head = briefFoot() + CARD_GAP, foot = roomFoot() - CARD_GAP;
+  const top = $sc.getBoundingClientRect().top, head = headFoot() + CARD_GAP, foot = roomFoot() - CARD_GAP;
   for (const row of document.querySelectorAll('#chat .card .row:not(.ph-row)')) {
     const r = row.getBoundingClientRect(), a = r.top - top, b = r.bottom - top;
     if (b <= 0 || a >= $sc.clientHeight) continue;
@@ -2717,11 +2747,32 @@ function easeRoom(change) {
 
 /* Days */
 
+// The plan still waiting for Confirm, if it still fits the goals, and the message it is on.
+function waitingPlan(span) {
+  for (const msg of [...span.chat].reverse()) {
+    const card = [...(msg.cards || [])].reverse().find(c => c.type === 'proposal' && c.status === 'open' && (c.target || 'current') === 'current');
+    if (card) return proposalFits(span, card) ? { msg, card } : null;
+  }
+  return null;
+}
+// Opens the chat with that card in view, even when newer messages came after it.
+function goPlan() {
+  const span = chatSpan(), draft = waitingPlan(span);
+  if (draft && !visibleMsgs(span).includes(draft.msg)) ui.unfold = span.id;
+  ui.briefOpen = false;
+  go('chat');
+  const el = draft && document.querySelector(`[data-card="${CSS.escape(draft.card.id || '')}"]`);
+  if (el) scrollToY(restAt(el)); else toBottom();
+}
 function daysTab() {
   let cur = S.current || newSpan(todayIso());
   // A deka that ended by itself leaves nothing running until the next one is started.
   if (justEnded(cur)) return empty('No days&nbsp;planned', 'Tell Deka your goals and ask for a&nbsp;plan.', 'Open chat', 'go-chat');
-  const live = isLive(cur), planned = cur.occurrences.length > 0;
+  // A plan waiting for Confirm lives on its card in the chat; the days show it as it would be.
+  const live = isLive(cur), draft = live ? null : waitingPlan(cur);
+  if (draft) cur = { ...cur, occurrences: [...cur.occurrences.filter(o => o.done || o.missed), ...draft.card.occurrences.map(o => ({ intention_id: o.goal_id, day: o.day, done: false, detail: o.detail || '' }))] };
+  // A fixed commitment has its day before there is any plan.
+  const planned = live || Boolean(draft) || cur.occurrences.some(o => !isFixed(cur.intentions.find(g => g.id === o.intention_id) || {}));
   // The same day the brief says. One not confirmed yet starts today, whatever day it was opened on.
   const n = dayNum(cur) < 1 ? 0 : briefDay(cur);
   if (!live && n === 1 && cur.start < todayIso()) cur = { ...cur, start: todayIso() };
@@ -2730,7 +2781,7 @@ function daysTab() {
     : `<div class="head fade"><div class="eyebrow">${range(cur.start)}</div><h1 class="display small">${startsIn(cur)}</h1></div>`;
   if (live && n >= 10) h += `<div class="actions" style="margin:-8px 0 20px"><button class="btn primary" data-a="go-chat">Open the review</button></div>`;
   else if (!planned) h += '<div class="no-plan fade"><p>No plan yet</p><button class="btn primary" data-a="go-chat">Open chat</button></div>';
-  else if (!live) h += '<div class="no-plan fade"><p>Plan not confirmed</p><button class="btn primary" data-a="go-chat">Open chat</button></div>';
+  else if (!live) h += '<div class="no-plan fade"><p>Plan not confirmed</p><button class="btn primary" data-a="go-chat" data-v="plan">Open chat</button></div>';
   return h + daysView(cur, { live, today: n, planned });
 }
 
@@ -4042,7 +4093,7 @@ document.addEventListener('click', e => {
   switch (a) {
     case 'intro-start': S.seen = true; chatSpan(); go('chat'); $('msg')?.focus({ preventScroll: true }); break;
     case 'mic': listen(el); break;
-    case 'go-chat': go('chat'); break;
+    case 'go-chat': if (el.dataset.v === 'plan') goPlan(); else go('chat'); break;
     case 'more': ui.sheet = { kind: 'more' }; renderSheet(); focusSheet(); break;
     case 'go-past': ui.sheet = null; openSub('past'); break;
     case 'new-deka': { const skip = !canEnd(); ui.sheet = { kind: 'newdeka', step: skip ? 2 : 1, skip }; renderSheet(); focusSheet(); break; }

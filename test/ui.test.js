@@ -169,7 +169,7 @@ test.describe('Deka app', { skip }, () => {
     assert.equal(await page.js("document.querySelectorAll('.rows li').length"), 0);
   });
 
-  test('a trim shows as faded dots and a meter, Use suggestion lowers the counts and plans, Undo puts them back', async () => {
+  test('a trim shows as faded dots and a meter, Use trim lowers the counts and plans, Undo puts them back', async () => {
     await fresh(); await click('[data-a=intro-start]');
     await say('eight runs, gym eight times, rentletter eight nights, make music eight nights, see mom five times');
     await idle();

@@ -55,7 +55,7 @@ async function arrive(page, sel, how, text) {
 const HOWS = ['type', 'paste', 'replace', 'compose'];
 
 // desktop: a window with a mouse and a physical keyboard. noClient: a server with no Claude set up.
-async function setup(keysSignedIn, { empty = false, desktop = false, noClient = false, width = 390, height = 844, theme = 'light', current = null } = {}) {
+async function setup(keysSignedIn, { empty = false, desktop = false, noClient = false, width = 390, height = 844, theme = 'light', current = null, more = {} } = {}) {
   const fake = await startFake();
   const db = createDb(fake.databaseUrl);
   const server = createApp({ client: noClient ? null : mock, db, chatPerTenMinutes: 1000, anthropicKey: noClient ? '' : 'sk-ant-test', databaseUrl: fake.databaseUrl, supabase: { url: fake.url, anonKey: fake.anonKey, serviceKey: fake.serviceKey, jwtSecret: fake.jwtSecret } }).listen(0);
@@ -69,7 +69,7 @@ async function setup(keysSignedIn, { empty = false, desktop = false, noClient = 
     const who = await fake.user('typing@example.com', { first_name: 'Ana', last_name: 'Silva', username: 'ana.typing' });
     const d = new Date(); d.setDate(d.getDate() - 3);
     const start = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const state = empty ? { v: 1, seen: true, next: null, spans: [], owner: who.user.id, settings: { checkin: '23:59', theme }, current } : { v: 1, seen: true, next: null, spans: [], owner: who.user.id, settings: { checkin: '23:59', theme: 'light' },
+    const state = empty ? { v: 1, seen: true, next: null, spans: [], owner: who.user.id, settings: { checkin: '23:59', theme }, current, ...more } : { v: 1, seen: true, next: null, spans: [], owner: who.user.id, settings: { checkin: '23:59', theme: 'light' },
       current: { id: 'c1', start, status: 'live', notes: {}, log: [], chat: [], summary: '', summarizedUpTo: 0, checked: [], checkin: {}, intentions: [{ id: 'run', name: 'Run', type: 'do', tag: '', target: 3 }], occurrences: [{ intention_id: 'run', day: 4, done: false, detail: '' }] } };
     // The page already open saves its own state a moment later; stop it before writing ours.
     await page.evaluate(({ config, session, state }) => {
@@ -695,36 +695,39 @@ test('frame by frame: a plan arrives in its frame, and folding the card above mo
 
 /* What is pinned or floating never covers something to tap, at every width, in both themes. */
 const SIZES = [[320, 568, 253], [390, 844, 336], [430, 932, 346]];
-const everySize = run => Promise.all(SIZES.flatMap(([width, height, kb]) => ['light', 'dark'].map(theme => run({ width, height, kb, theme, at: `${width} ${theme}` }))));
+// Every one finishes and cleans up before the first failure is reported.
+const allOf = async list => { const bad = (await Promise.allSettled(list)).find(x => x.status === 'rejected'); if (bad) throw bad.reason; };
+const everySize = run => allOf(SIZES.flatMap(([width, height, kb]) => ['light', 'dark'].map(theme => run({ width, height, kb, theme, at: `${width} ${theme}` }))));
 // The buttons of the newest card: where they are, what is around them, and what a finger would hit.
 const buttons = page => page.evaluate(() => {
   const r = el => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
   const card = [...document.querySelectorAll('#chat > .msg:last-child .card')].pop(), list = [...card.querySelectorAll('.row .btn')], toast = document.querySelector('.toast');
   const hit = b => { const q = b.getBoundingClientRect(); return [[.5, .5], [.1, .15], [.9, .15], [.1, .85], [.9, .85]].every(([x, y]) => b.contains(document.elementFromPoint(q.left + q.width * x, q.top + q.height * y))); };
   const brief = document.querySelector('.brief-line');
-  return { names: list.map(b => b.textContent), hit: list.every(hit), btn: { top: Math.min(...list.map(b => r(b).top)), bottom: Math.max(...list.map(b => r(b).bottom)) }, card: r(card), brief: r(brief), folded: !document.querySelector('.brief.open'), oneLine: r(brief).bottom - r(brief).top < 50, toast: toast ? r(toast).top : null, dock: r(document.getElementById('dock')).top };
+  return { names: list.map(b => b.textContent), hit: list.every(hit), btn: { top: Math.min(...list.map(b => r(b).top)), bottom: Math.max(...list.map(b => r(b).bottom)) }, card: r(card), brief: brief && getComputedStyle(brief).visibility !== 'hidden' ? r(brief) : { top: 0, bottom: 0 }, folded: !document.querySelector('.brief.open'), oneLine: r(brief).bottom - r(brief).top < 50, toast: toast ? r(toast).top : null, dock: r(document.getElementById('dock')).top };
 });
 function clear(m, at) {
   const foot = m.toast ?? m.dock;
-  assert.equal(m.hit, true, `${at}: every part of each button can be tapped`);
+  assert.equal(m.hit, true, `${at}: every part of each button can be tapped, ${JSON.stringify(m)}`);
   assert.ok(m.btn.top >= m.brief.bottom && m.btn.bottom <= foot && m.card.bottom <= foot, `${at}: the buttons are clear, ${JSON.stringify(m)}`);
   assert.ok(m.folded && m.oneLine, `${at}: the brief is its one line`);
   // Whenever the whole card fits, the whole card shows.
   if (m.card.bottom - m.card.top <= foot - m.brief.bottom - 24) assert.ok(m.card.top >= m.brief.bottom, `${at}: the card fits, so all of it shows, ${JSON.stringify(m)}`);
 }
 
-for (const up of [true, false]) test(`no pinned line or toast covers a card to answer, keyboard ${up ? 'up' : 'down'}, at 320, 390 and 430 in both themes`, async t => {
+for (const [up, size] of [[true], [false], [true, 23]]) test(`no pinned line or toast covers a card to answer, keyboard ${up ? 'up' : 'down'}${size ? ', large text' : ''}, at 320, 390 and 430 in both themes`, async t => {
   if (why) return t.skip(why);
   await everySize(async ({ width, height, kb, theme, at }) => {
     const { page, done } = await setup(true, { empty: true, width, height, theme });
     try {
       await page.waitForSelector('.chat-empty.float');
+      if (size) await page.evaluate(size => { document.documentElement.style.fontSize = `${size}px`; dispatchEvent(new Event('resize')); }, size);
       if (up) { await page.tap('#msg'); await keyboard(page, { kb }); await page.waitForTimeout(400); }
       await page.fill('#msg', 'six runs, gym eight times, music five times, rentletter eight times, date night once, see mom five times');
       await page.tap('#dock .send');
       await page.waitForSelector('[data-a=trim-use]'); await page.waitForTimeout(1500);
       let m = await buttons(page);
-      assert.deepEqual(m.names, ['Use suggestion', 'Keep mine']); assert.ok(m.toast, `${at}: Goals updated shows`);
+      assert.deepEqual(m.names, ['Use trim', 'Keep mine']); assert.ok(m.toast, `${at}: Goals updated shows`);
       clear(m, `${at}, with the toast`);
       await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 12000 }); await page.waitForTimeout(700);
       clear(await buttons(page), `${at}, once it goes`);
@@ -778,5 +781,221 @@ test('the Days tab says the same day as the brief before there is a plan, at 320
       assert.match(m.brief, /^Starts in 3 days,/, at);
       assert.equal(m.title, 'Starts in 3 days', at); assert.deepEqual(m.today, [], at); assert.equal(m.all.match(/No plan yet/g).length, 1, at);
     } finally { await done(); }
+  });
+});
+
+/* Every button's words stay on one line: at 320, 390 and 430, in both themes, at the default text size,
+   the largest ordinary iOS size (23), and two of its accessibility sizes (33 and 53). */
+const TEXT = [17, 23, 33, 53];
+// Lines of a list that can be tapped hold a name and details, like any list, and names are the person's own.
+const ROWS = '.item, .goal, .sum, .choice, .s, .strip10, .dl, .pick button, .sent button';
+const measure = page => page.evaluate(({ ROWS }) => {
+  const bad = [], seen = [], icons = [];
+  const wide = document.documentElement.clientWidth;
+  for (const b of document.querySelectorAll('button, [role=button]')) {
+    const id = b.dataset.a || b.dataset.tab || b.type;
+    const q = b.getBoundingClientRect();
+    if (!q.width || !q.height || getComputedStyle(b).visibility === 'hidden') continue;
+    seen.push(id);
+    if (b.matches(ROWS)) continue;
+    const lines = [], walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+    let clipped = '';
+    for (let n; (n = walk.nextNode());) {
+      if (!n.data.trim() || n.parentElement.closest('.sr, .doc')) continue;
+      const own = n.parentElement.closest('.bl, .cn');
+      const box = own && own.getBoundingClientRect();
+      const g = document.createRange(); g.selectNodeContents(n);
+      for (const c of g.getClientRects()) {
+        if (c.width < 1) continue;
+        // Whole parts of the brief's line that have no room are left out, below the line.
+        if (box && c.top >= box.bottom - 2) continue;
+        lines.push(c);
+        if (!own && (c.left < q.left - .5 || c.right > q.right + .5)) clipped = 'runs out of its button';
+      }
+    }
+    if (!lines.length) { icons.push(id); continue; }
+    // Two rects are on one line when they overlap for most of their height.
+    const wraps = lines.some(c => { const a = lines[0]; return Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top) < Math.min(a.height, c.height) * .5; });
+    const words = b.textContent.trim();
+    if (wraps) bad.push(`"${words}" wraps`);
+    if (clipped) bad.push(`"${words}" ${clipped}`);
+    if (b.scrollWidth > b.clientWidth + 1) bad.push(`"${words}" is cut`);
+    if (!b.closest('.tray') && (q.left < -.5 || q.right > wide + .5)) bad.push(`"${words}" runs off the screen`);
+  }
+  // Buttons side by side share the width evenly; stacked, each takes all of it.
+  for (const row of document.querySelectorAll('.card .row:not(.ph-row)')) {
+    const l = [...row.querySelectorAll('.btn')].map(b => b.getBoundingClientRect());
+    if (l.length > 1 && (Math.abs(l[0].width - l[1].width) > 1 || (l[0].top !== l[1].top && Math.abs(l[0].width - row.clientWidth) > 1))) bad.push(`"${row.textContent}" is uneven`);
+  }
+  return { bad, seen };
+}, { ROWS });
+
+test('no button label wraps, in any state, at any width, theme or text size', async t => {
+  if (why) return t.skip(why);
+  const seen = new Set(), bad = new Map();
+  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const goal = (id, name, target = 3, extra = {}) => ({ id, name, type: 'do', tag: '', target, ...extra });
+  const goals = [goal('run', 'Run'), goal('letter', 'Write a long letter to grandmother Ana', 9), goal('mom', 'See mom', 5), goal('dinner', 'Dinner', 1, { type: 'fixed', day: 6, time: '19:00' })];
+  const occ = [1, 4, 7].map(d => ({ intention_id: 'run', day: d, done: d === 1, detail: '' })).concat([2, 4].map(d => ({ intention_id: 'letter', day: d, done: false, detail: '' })));
+  const span = (start, extra = {}) => ({ id: 'p1', start, status: 'planning', notes: {}, log: [], chat: [], summary: '', summarizedUpTo: 0, checked: [], checkin: {}, brief: { rules: [], questions: ['One?', 'Two?'] }, intentions: goals, occurrences: [], ...extra });
+  const say = (id, extra = {}) => ({ id, role: 'deka', text: 'Fine.', ts: 1, ...extra });
+  const rows = goals.slice(0, 3).map(g => ({ ...g, op: 'add', category: 'body', icon: 'run', was: null }));
+  const trim = { trims: [{ goal_id: 'mom', requested: 5, suggested: 4 }] };
+  const plan = status => ({ type: 'proposal', id: `card-${status}`, target: 'current', occurrences: [1, 2, 3].map(d => ({ goal_id: 'run', day: d, detail: '' })), summary: 'Runs early.', changes: [], changed_days: [], status, moved: null });
+  const load = { req: 3.7, sug: 2.8 };
+  // One walk through the app: each stop is measured at every width, theme and text size.
+  const walk = async (opts, steps) => {
+    const { page, fake, done } = await setup(opts.signedIn !== false, { empty: true, ...opts });
+    const look = async name => {
+      await page.waitForTimeout(60);
+      for (const [width, height] of SIZES) {
+        await page.setViewportSize({ width, height });
+        for (const theme of ['light', 'dark']) for (const size of TEXT) {
+          await page.evaluate(({ theme, size }) => { document.documentElement.dataset.theme = theme; document.documentElement.style.fontSize = `${size}px`; }, { theme, size });
+          const m = await measure(page);
+          m.seen.forEach(a => seen.add(a));
+          for (const b of m.bad) { const k = `${name}: ${b}`; bad.set(k, [...(bad.get(k) || []), `${width} ${theme} ${size}`]); }
+        }
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await page.setViewportSize({ width: 390, height: 844 });
+    };
+    const tap = sel => page.evaluate(sel => { const b = [...document.querySelectorAll(sel)].pop(); if (!b) throw new Error(`no ${sel}`); b.click(); }, sel);
+    try { await page.emulateMedia({ reducedMotion: 'reduce' }); await page.waitForSelector('main button, #msg'); await steps({ page, fake, look, tap }); }
+    catch (err) { err.message = `${opts.name}: ${err.message}`; throw err; }
+    finally { await done(); }
+  };
+  await allOf([
+    walk({ name: 'signed out', signedIn: false }, async ({ page, fake, look, tap }) => {
+      const words = async w => { await page.evaluate(w => { document.querySelector('.auth [type=submit]').textContent = w; }, w); await look(w); };
+      await look('sign in'); await words('Sending the code');
+      await tap('[data-a=auth-go][data-v=signup]'); await look('sign up');
+      await tap('[data-a=auth-go][data-v=start]');
+      await fake.user('typing@example.com', { first_name: 'Ana', last_name: 'Silva', username: 'ana.typing' });
+      await page.fill('#email', 'typing@example.com');
+      await tap('.auth [type=submit]'); await page.waitForSelector('#code'); await look('code');
+    }),
+    walk({ name: 'first run', more: { seen: false } }, async ({ look }) => look('intro')),
+    walk({ name: 'theme', more: { settings: { checkin: '23:59' } } }, async ({ look }) => look('theme')),
+    walk({ name: 'nothing yet' }, async ({ page, look, tap }) => {
+      await look('empty chat');
+      await tap('[data-a=attach]'); await look('add menu'); await tap('[data-a=layer-close]');
+      await page.setInputFiles('#pickFiles', { name: 'a very long file name for a note.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') });
+      await page.waitForSelector('[data-a=att-rm]'); await look('a file waiting');
+      const photo = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 40; c.getContext('2d').fillRect(0, 0, 40, 40); return c.toDataURL('image/png').split(',')[1]; });
+      await page.setInputFiles('#pickPhotos', { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(photo, 'base64') });
+      await page.waitForFunction(() => document.querySelectorAll('[data-a=att-rm]').length === 2);
+      await page.fill('#msg', 'keep day 5 free'); await tap('#dock .send');
+      await page.waitForSelector('[data-a=regen]', { timeout: 15000 }); await look('a reply');
+      await page.waitForSelector('.sent img[src]'); await page.evaluate(() => document.querySelector('.sent img').closest('button').click()); await page.waitForSelector('.viewer'); await look('photo'); await tap('.viewer .icon-btn');
+      await tap('[data-tab=days]'); await look('days, no plan');
+      await tap('[data-tab=goals]'); await look('goals, none');
+      await tap('[data-a=add-int]'); await look('new goal');
+      await tap('[data-a=sheet-close]');
+      await tap('[data-a=more]'); await look('menu');
+      await tap('[data-a=new-deka]'); await look('new deka, nothing to bring');
+    }),
+    walk({ name: 'a waiting trim', current: span(day(0), { chat: [say('m1', { cards: [{ type: 'goals', rows, load, trim }] })] }) }, async ({ look, tap }) => {
+      await look('trim'); await tap('[data-a=brief]'); await look('brief open');
+    }),
+    walk({ name: 'a waiting plan', current: span(day(0), { chat: [
+      ...Array.from({ length: 12 }, (_, i) => say(`f${i}`)),
+      say('m0', { cards: [plan('confirmed'), plan('replaced'), plan('stale'), { type: 'goals', rows, load, trim: { ...trim, choice: 'keep' } }, { type: 'goals', rows, load, trim }] }),
+      say('m1', { cards: [plan('open')] }),
+      { id: 'u1', role: 'user', text: 'hello', ts: 2 },
+      say('m2', { text: '', error: 'The reply stopped.', category: 'cut' }), say('m3', { text: '', error: 'Claude is not set up.', errorKind: 'setup' })] }) }, async ({ page, look, tap }) => {
+      await look('plan'); await tap('[data-a=fold]'); await tap('[data-a=card-toggle]'); await tap('[data-a=why]');
+      await tap('[data-card=card-open] [data-a=card-day]'); await look('all open');
+      await tap('[data-a=setup-details]'); await page.waitForTimeout(300); await look('setup'); await tap('[data-a=sheet-close]');
+      await tap('[data-a=rate][data-v=down]'); await look('feedback'); await tap('[data-a=sheet-close]');
+      await page.evaluate(() => { const b = document.querySelector('[data-hold]'), q = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: q.left + 5, clientY: q.top + 5 })); });
+      await page.waitForTimeout(700); await look('message menu');
+      await page.evaluate(() => document.querySelector('[data-a=layer-close]')?.click());
+      await tap('[data-tab=days]'); await look('days, plan waiting');
+    }),
+    walk({ name: 'a running deka', current: span(day(-3), { status: 'live', occurrences: occ, chat: [say('m1', { cards: [{ type: 'log', day: 4, span: 'p1', entries: [{ goal_id: 'run', status: 'done' }, { goal_id: 'letter', status: 'missed' }] }] })] }),
+      more: { spans: [{ ...span(day(-20), { id: 'old', status: 'done', closed: day(-11), endedDay: 10, occurrences: occ, chat: [say('o1')] }) }] } }, async ({ page, look, tap }) => {
+      await look('log');
+      await tap('[data-tab=days]'); await look('days, running');
+      await tap('[data-a=open-day]'); await look('a day'); await tap('[data-a=sheet-close]');
+      await tap('[data-tab=goals]'); await look('goals');
+      await tap('[data-a=edit-int][data-iid=run]'); await look('edit a goal');
+      await tap('[data-a=pick][data-day="4"]'); await tap('[data-a=delete-int]'); await tap('[data-a=icon-open]'); await look('edit, all open'); await tap('[data-a=sheet-close]');
+      await tap('[data-a=more]'); await tap('[data-a=go-past]'); await look('past');
+      await tap('[data-a=open-past]'); await look('past, open'); await tap('[data-a=open-thread]'); await look('past chat');
+      await tap('[data-a=back]'); await page.waitForTimeout(300);
+      await tap('[data-a=more]'); await tap('[data-a=go-profile]'); await look('profile');
+      await tap('[data-a=edit-account]'); await look('name'); await tap('[data-a=sheet-close]');
+      await tap('[data-a=more]'); await tap('[data-a=new-deka]'); await look('new deka');
+      await tap('[data-a=nd-end][data-v=plain]'); await look('new deka, goals');
+      await tap('[data-a=nd-goals][data-v=full]'); await page.waitForTimeout(100); await look('undo');
+    }),
+    walk({ name: 'review day', current: span(day(-9), { status: 'live', occurrences: occ, reviewOpened: true, chat: [say('m1', { recap: true, text: '', skipped: 'offline' })] }) }, async ({ look, tap }) => {
+      await look('recap'); await tap('[data-tab=days]'); await look('days, review');
+    }),
+    walk({ name: 'ended', current: span(day(-30), { status: 'live', occurrences: occ }) }, async ({ look }) => look('ended')),
+  ]);
+  const list = [...bad].map(([k, at]) => `${k} (${at.length}: ${at.slice(0, 4).join(', ')})`);
+  assert.equal(list.length, 0, `every label is on one line, inside its button:\n${list.join('\n')}`);
+  // Every kind of button in the page's source was on screen for this, so a new one cannot slip by.
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/index.html'), 'utf8');
+  const all = new Set([...source.matchAll(/<button[^>]*?data-a="([a-z-]+)"/g)].map(m => m[1]));
+  assert.deepEqual([...all].filter(a => !seen.has(a)), [], 'every button was looked at');
+});
+
+for (const up of [false, true]) test(`a drafted plan says Plan not confirmed on Days until it is confirmed${up ? ', keyboard up' : ''}, at 320, 390 and 430 in both themes`, async t => {
+  if (why) return t.skip(why);
+  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const run = { id: 'run', name: 'Run', type: 'do', tag: '', target: 3 }, dinner = { id: 'dinner', name: 'Dinner', type: 'fixed', tag: '', target: 1, day: 6, time: '19:00' };
+  const later = Array.from({ length: 14 }, (_, i) => ({ id: `n${i}`, role: i % 2 ? 'deka' : 'user', text: 'A few more words on the plan, to be sure of it.', ts: 5 + i }));
+  const plan = { type: 'proposal', id: 'draft', target: 'current', occurrences: [1, 4, 7].map(d => ({ goal_id: 'run', day: d, detail: '' })), summary: 'Runs spread out.', changes: [], changed_days: [], status: 'open', moved: null };
+  const span = (chat, intentions = [run], occurrences = []) => ({ id: 'p1', start: day(0), status: 'planning', notes: {}, log: [], chat, summary: '', summarizedUpTo: 0, checked: [], checkin: {}, intentions, occurrences });
+  const draft = more => span([{ id: 'u', role: 'user', text: 'three runs', ts: 1 }, { id: 'm', role: 'deka', text: 'Here is a plan.', ts: 2, cards: [plan] }, ...more]);
+  const days = page => page.evaluate(() => {
+    const main = document.getElementById('main'), b = document.querySelector('.no-plan .btn'), q = b && b.getBoundingClientRect(), p = document.querySelector('.no-plan p');
+    return { title: main.querySelector('h1').textContent, said: (main.textContent.match(/Plan not confirmed/g) || []).length, none: /No plan yet/.test(main.textContent), first: p ? p.getBoundingClientRect().bottom < document.querySelector('.day').getBoundingClientRect().top : null,
+      button: b && b.textContent, tall: q ? Math.round(q.height) : 0, hit: b ? b.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)) : null, sessions: main.querySelectorAll('.day .s').length };
+  });
+  await everySize(async ({ width, height, kb, theme, at }) => {
+    // The plan as the newest message, and with a long talk after it, where it is folded away.
+    for (const [name, more] of [['newest', []], ['buried', later]]) {
+      const { page, done } = await setup(true, { empty: true, width, height, theme, current: draft(more) }), w = `${at}, ${name}`;
+      try {
+        await page.waitForSelector('#msg');
+        await page.tap('[data-tab=days]');
+        let m = await days(page);
+        assert.deepEqual(m, { title: 'Day 1', said: 1, none: false, first: true, button: 'Open chat', tall: 50, hit: true, sessions: 3 }, w);
+        await page.tap('.no-plan .btn'); await page.waitForTimeout(250);
+        if (up) { await page.tap('#msg'); await keyboard(page, { kb }); await page.waitForTimeout(700); if (more.length) { await noKeyboard(page); await page.waitForTimeout(500); await page.tap('[data-tab=days]'); await page.tap('.no-plan .btn'); await page.waitForTimeout(250); } }
+        const c = await page.evaluate(() => {
+          const r = el => el.getBoundingClientRect(), card = document.querySelector('[data-card=draft]'), list = [...card.querySelectorAll('.row .btn')];
+          return { tab: document.querySelector('[data-tab=chat]').getAttribute('aria-current'), names: list.map(b => b.textContent), top: r(card).top, bottom: r(card).bottom, btn: Math.min(...list.map(b => r(b).top)), brief: r(document.querySelector('.brief-line')).bottom, dock: r(document.getElementById('dock')).top,
+            hit: list.every(b => b.contains(document.elementFromPoint(r(b).left + r(b).width / 2, r(b).top + r(b).height / 2))) };
+        });
+        assert.equal(c.tab, 'page', `${w}: the chat opens`);
+        assert.deepEqual(c.names, ['Confirm', 'Tweak'], w);
+        assert.ok(c.hit && c.btn >= c.brief && c.bottom <= c.dock, `${w}: at the plan, with its buttons clear, ${JSON.stringify(c)}`);
+        if (c.bottom - c.top <= c.dock - c.brief - 24) assert.ok(c.top >= c.brief, `${w}: all of it, ${JSON.stringify(c)}`);
+        await page.tap('[data-card=draft] [data-a=confirm]');
+        await page.waitForSelector('.toast');
+        if (up) { await noKeyboard(page); await page.waitForTimeout(500); }
+        await page.tap('[data-tab=days]');
+        m = await days(page);
+        assert.deepEqual([m.title, m.said, m.none, m.button, m.sessions], ['Day 1', 0, false, null, 3], `${w}: confirming takes the line away`);
+        // Undo brings the plan back to wait, and the line with it.
+        await page.tap('[data-a=toast-undo]');
+        assert.equal((await days(page)).said, 1, `${w}: Undo`);
+      } finally { await done(); }
+    }
+    if (up) return;
+    // A dinner on its own day is not a plan, and a plan that was replaced or no longer fits is not waiting.
+    for (const [name, current] of [['only a fixed evening', span([], [run, dinner], [{ intention_id: 'dinner', day: 6, done: false, detail: '' }])], ['replaced', span([{ id: 'm', role: 'deka', text: 'Old.', ts: 2, cards: [{ ...plan, status: 'replaced' }] }])], ['goals changed since', span([{ id: 'm', role: 'deka', text: 'Old.', ts: 2, cards: [plan] }], [{ ...run, target: 5 }])]]) {
+      const { page, done } = await setup(true, { empty: true, width, height, theme, current });
+      try {
+        await page.waitForSelector('#msg'); await page.tap('[data-tab=days]');
+        const m = await days(page);
+        assert.deepEqual([m.said, m.none], [0, true], `${at}, ${name}`);
+      } finally { await done(); }
+    }
   });
 });
