@@ -466,6 +466,9 @@ button.strip10 { text-align: inherit; }
 .day .s { --z: max(44px, 2.6rem); }
 .day .s svg { width: 54%; height: 54%; }
 .day .free { font-size: var(--t-subhead); color: var(--ink-soft); }
+.day .open-day { width: 10px; height: 10px; margin: 0 17px; border-radius: 50%; border: 1.5px solid var(--ink-faint); }
+.no-plan { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: -8px 0 24px; }
+.no-plan p { margin: 0; font-size: var(--t-body); color: var(--ink-soft); }
 .day.review .rvdot { width: 26px; height: 26px; margin: 0 9px; }
 .day.review .free { color: var(--ink); }
 .s.dragging { transform: scale(1.12); z-index: 2; }
@@ -1529,7 +1532,7 @@ function stripCompact(sessions, { today = 0, open = null, tap = null, sort, ende
 const occSessions = span => ranOcc(span).map(o => ({ it: span.intentions.find(x => x.id === o.intention_id), day: o.day, state: stateOf(span, o) })).filter(x => x.it);
 
 // Full: the Days tab, one row per day with big icons. Tap an icon to check it off, a day to open it.
-function daysView(span, { live = false, today = 0 } = {}) {
+function daysView(span, { live = false, today = 0, planned = true } = {}) {
   const sort = byGoal(span);
   const flash = ui.flash && ui.flash.until > Date.now() && ui.flash.span === span.id ? ui.flash.days : [];
   let h = '<ol class="days" aria-label="Days">';
@@ -1539,8 +1542,8 @@ function daysView(span, { live = false, today = 0 } = {}) {
     const done = occ.filter(o => o.done).length;
     const unsure = occ.filter(o => unconfirmed(span, o)).length;
     const cls = ['day', d === today ? 'today' : '', live && d < today ? 'past' : '', d === 10 ? 'review' : '', flash.includes(d) ? 'flash' : ''].filter(Boolean).join(' ');
-    const label = d === 10 ? `Day 10, ${date}, review` : `Day ${d}, ${date}${d === today ? ', today' : ''}, ${occ.length ? (live ? `${done} of ${occ.length} done${unsure ? `, ${unsure} not confirmed` : ''}` : `${occ.length} planned`) : 'free'}`;
-    const rest = d === 10 ? ', review' : `${d === today ? `, ${date}` : ''}, ${occ.length ? (live ? `${done} of ${occ.length} done${unsure ? `, ${unsure} not confirmed` : ''}` : `${occ.length} planned`) : 'free'}`;
+    const label = d === 10 ? `Day 10, ${date}, review` : `Day ${d}, ${date}${d === today ? ', today' : ''}, ${occ.length ? (live ? `${done} of ${occ.length} done${unsure ? `, ${unsure} not confirmed` : ''}` : `${occ.length} planned`) : planned ? 'free' : 'no plan yet'}`;
+    const rest = d === 10 ? ', review' : `${d === today ? `, ${date}` : ''}, ${occ.length ? (live ? `${done} of ${occ.length} done${unsure ? `, ${unsure} not confirmed` : ''}` : `${occ.length} planned`) : planned ? 'free' : 'no plan yet'}`;
     const dl = `<span class="sr">Day </span><span class="dn">${d}</span><span class="sr">, </span><span class="dd">${d === today ? 'Today' : date}</span><span class="sr">${esc(rest)}</span>`;
     const head = live && d < 10 ? `<button class="dl" data-a="open-day" data-day="${d}">${dl}</button>` : `<div class="dl" role="img" aria-label="${esc(label)}">${dl}</div>`;
     const one = o => {
@@ -1557,6 +1560,8 @@ function daysView(span, { live = false, today = 0 } = {}) {
     };
     let ss;
     if (d === 10) ss = `${occ.map(one).join('')}<span class="rvdot" aria-hidden="true"></span><span class="free">Review</span>`;
+    // Before there is a plan a day is not free, only open: a small empty ring.
+    else if (!planned) ss = '<span class="open-day" aria-hidden="true"></span>';
     else if (!occ.length) ss = '<span class="free">Free</span>';
     else ss = occ.map(one).join('');
     h += `<li class="${cls}" data-day="${d}">${head}<div class="ss">${ss}</div></li>`;
@@ -2652,20 +2657,48 @@ function refreshChat() {
 const $sc = $('scroller');
 const scrollY = () => $sc.scrollTop;
 const scrollToY = y => $sc.scrollTo(0, y);
-function nearBottom() { return $sc.clientHeight + $sc.scrollTop >= $sc.scrollHeight - 140; }
+/* Where the newest content rests. Usually that is the very end. When the newest reply ends in a card to
+   answer, or one on its way, the card comes first: whole between the brief and the composer, or the
+   toast above it, and when there is no room for all of it, its end with the buttons on it. */
+const CARD_GAP = 12;
+const briefFoot = () => { const b = $('briefSlot'); return b ? (parseFloat(getComputedStyle(b).top) || 0) + (b.querySelector('.brief-line') || b).offsetHeight : 0; };
+// Layout places, so a toast or a composer on the move is read where it will be.
+const roomFoot = () => { const t = $toast.firstElementChild; return (t ? t.offsetTop : $dock.offsetTop) - $sc.offsetTop; };
+function endScroll() {
+  const max = $sc.scrollHeight - $sc.clientHeight;
+  if (ui.tab !== 'chat' || ui.sub || $dock.hidden) return max;
+  const card = [...document.querySelectorAll('#chat > .msg:last-child .cards .card')].reverse().find(c => c.querySelector('.row, .ph'));
+  if (!card) return max;
+  const r = card.getBoundingClientRect(), off = $sc.scrollTop - $sc.getBoundingClientRect().top;
+  const whole = r.top + off - briefFoot() - CARD_GAP, foot = r.bottom + off - roomFoot() + CARD_GAP;
+  return Math.max(0, Math.min(max, Math.max(whole, foot)));
+}
+// Away from the end: buttons in view that the brief, a toast or the composer has come to cover move clear.
+function clearCard() {
+  if (ui.tab !== 'chat' || ui.sub || touching || gliding || kb.raf) return;
+  const top = $sc.getBoundingClientRect().top, head = briefFoot() + CARD_GAP, foot = roomFoot() - CARD_GAP;
+  for (const row of document.querySelectorAll('#chat .card .row:not(.ph-row)')) {
+    const r = row.getBoundingClientRect(), a = r.top - top, b = r.bottom - top;
+    if (b <= 0 || a >= $sc.clientHeight) continue;
+    const by = b > foot ? b - foot : a < head ? a - head : 0;
+    if (by) { $sc.scrollBy({ top: by, behavior: calm() ? 'auto' : 'smooth' }); return; }
+  }
+}
+function nearBottom() { return $sc.scrollTop >= endScroll() - 140; }
 // Smooth: a little closer every frame to wherever the end is by then, so words, rows and cards can
 // arrive while it moves and it is always one motion. A finger on the page stops it.
 let gliding = 0, touching = false, lastSize = '';
 function toBottom(smooth) {
-  if (!smooth || calm()) { cancelAnimationFrame(gliding); gliding = 0; $sc.scrollTo(0, $sc.scrollHeight); return; }
+  if (!smooth || calm()) { cancelAnimationFrame(gliding); gliding = 0; $sc.scrollTo(0, endScroll()); return; }
   if (!gliding && !touching) gliding = requestAnimationFrame(glideStep);
 }
 function glideStep() {
   gliding = 0;
   if (touching) return;
-  const left = $sc.scrollHeight - $sc.clientHeight - $sc.scrollTop;
-  if (left <= 1) { if (left > 0) $sc.scrollTop = $sc.scrollHeight; return; }
-  $sc.scrollTop += Math.min(left, Math.max(1, Math.min(140, left * .16)));
+  const left = endScroll() - $sc.scrollTop, far = Math.abs(left);
+  // Still for now, but the room at the end is opening: wait for it.
+  if (far <= 1) { if (performance.now() < roomUntil) gliding = requestAnimationFrame(glideStep); return; }
+  $sc.scrollTop += Math.sign(left) * Math.min(far, Math.max(1, Math.min(140, far * .16)));
   gliding = requestAnimationFrame(glideStep);
 }
 const stopGlide = () => { cancelAnimationFrame(gliding); gliding = 0; };
@@ -2673,29 +2706,32 @@ $sc.addEventListener('touchstart', () => { touching = true; stopGlide(); }, { pa
 for (const ev of ['touchend', 'touchcancel']) document.addEventListener(ev, () => { touching = false; }, { passive: true });
 $sc.addEventListener('wheel', stopGlide, { passive: true });
 // Room at the end of the page opens and closes over a moment, never at once.
+let roomUntil = 0;
 function easeRoom(change) {
   const a = getComputedStyle($main).paddingBottom;
   change();
   const b = getComputedStyle($main).paddingBottom;
+  if (a !== b && !calm()) roomUntil = performance.now() + 300;
   if (a !== b && !calm()) $main.animate([{ paddingBottom: a }, { paddingBottom: b }], { duration: 260, easing: 'ease-out' });
 }
 
 /* Days */
 
 function daysTab() {
-  const cur = S.current;
-  if (!cur || !cur.occurrences.length) {
-    return empty('No days&nbsp;planned', 'Tell Deka your goals and ask for a&nbsp;plan.', 'Open chat', 'go-chat');
-  }
-  if (!isLive(cur)) {
-    return `<div class="head fade"><div class="eyebrow">Draft, ${range(cur.start)}</div><h1 class="display small">Not started&nbsp;yet</h1>
-      <p class="sub">Confirm a plan in the chat to&nbsp;begin.</p></div>` + daysView(cur);
-  }
-  const n = dayNum(cur);
-  if (n < 1) return `<div class="head fade"><div class="eyebrow">Starts ${fmt(cur.start)}</div><h1 class="display small">Your next deka is&nbsp;set.</h1></div>` + daysView(cur, { live: true });
-  let h = `<div class="head fade"><div class="eyebrow">${n >= 10 ? 'Review' : fmt(todayIso())}</div><h1 class="display">Day ${Math.min(n, 10)}</h1><div class="sub">${mini(n)}</div></div>`;
-  if (n >= 10) h += `<div class="actions" style="margin:-8px 0 20px"><button class="btn primary" data-a="go-chat">Open the review</button></div>`;
-  return h + daysView(cur, { live: true, today: n });
+  let cur = S.current || newSpan(todayIso());
+  // A deka that ended by itself leaves nothing running until the next one is started.
+  if (justEnded(cur)) return empty('No days&nbsp;planned', 'Tell Deka your goals and ask for a&nbsp;plan.', 'Open chat', 'go-chat');
+  const live = isLive(cur), planned = cur.occurrences.length > 0;
+  // The same day the brief says. One not confirmed yet starts today, whatever day it was opened on.
+  const n = dayNum(cur) < 1 ? 0 : briefDay(cur);
+  if (!live && n === 1 && cur.start < todayIso()) cur = { ...cur, start: todayIso() };
+  let h = n
+    ? `<div class="head fade"><div class="eyebrow">${live && n >= 10 ? 'Review' : fmt(todayIso())}</div><h1 class="display">Day ${n}</h1><div class="sub">${mini(n)}</div></div>`
+    : `<div class="head fade"><div class="eyebrow">${range(cur.start)}</div><h1 class="display small">${startsIn(cur)}</h1></div>`;
+  if (live && n >= 10) h += `<div class="actions" style="margin:-8px 0 20px"><button class="btn primary" data-a="go-chat">Open the review</button></div>`;
+  else if (!planned) h += '<div class="no-plan fade"><p>No plan yet</p><button class="btn primary" data-a="go-chat">Open chat</button></div>';
+  else if (!live) h += '<div class="no-plan fade"><p>Plan not confirmed</p><button class="btn primary" data-a="go-chat">Open chat</button></div>';
+  return h + daysView(cur, { live, today: n, planned });
 }
 
 // One day in a sheet: its sessions with names, and notes.
@@ -2883,14 +2919,21 @@ function toast(text, undo, { ms = 6000, hard = false } = {}) {
   const stick = ui.tab === 'chat' && !ui.sub && (ui.pinned || nearBottom());
   $toast.innerHTML = `<div class="toast glass"><span>${esc(text)}</span>${undo ? '<button data-a="toast-undo">Undo</button>' : ''}</div>`;
   easeRoom(() => document.body.classList.add('toasting'));
-  if (stick) toBottom(true);
+  if (stick) toBottom(true); else clearCard();
   toastTimer = setTimeout(hideToast, ms);
 }
 // A toast waits while it is touched or focused, then gives the person time again.
 document.addEventListener('pointerover', e => { if (e.target.closest('.toast') && !ui.toastHard) { clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 6000); } });
 document.addEventListener('focusin', e => { if (e.target.closest('.toast') && !ui.toastHard) clearTimeout(toastTimer); });
 document.addEventListener('focusout', e => { if (e.target.closest('.toast') && !ui.toastHard) toastTimer = setTimeout(hideToast, 6000); });
-function hideToast() { clearTimeout(toastTimer); $toast.innerHTML = ''; ui.toastUndo = null; if (document.body.classList.contains('toasting')) easeRoom(() => document.body.classList.remove('toasting')); }
+function hideToast() {
+  clearTimeout(toastTimer);
+  const up = document.body.classList.contains('toasting');
+  const stick = up && ui.tab === 'chat' && !ui.sub && (ui.pinned || Math.abs($sc.scrollTop - endScroll()) < 24);
+  $toast.innerHTML = ''; ui.toastUndo = null;
+  if (up) easeRoom(() => document.body.classList.remove('toasting'));
+  if (stick) toBottom(true);
+}
 
 function renderSheet() {
   const sh = ui.sheet;
@@ -3489,6 +3532,8 @@ function onEvent(turn, ev, data) {
   } else if (ev === 'status') {
     if (!msg.cards.some(c => c.type === 'status')) msg.cards.push(statusCard(turn.span));
   }
+  // An open brief folds to its one line when a card comes that needs the room.
+  if (ev === 'goals' || ev === 'trim' || ev === 'proposal') ui.briefOpen = false;
   if (!refreshChat()) render(); else renderDock();
   if (ui.pinned) toBottom(true);
   saveSoon();
@@ -4266,7 +4311,7 @@ $sc.addEventListener('scroll', () => {
   // Scrolling up during a reply lets the person read back without being pulled down.
   // The page or the keyboard changing size moves it too, and that is not a person scrolling.
   const size = `${$sc.scrollHeight} ${$sc.clientHeight}`;
-  if (ui.pinned && size === lastSize && scrollY() < lastY - 8) ui.pinned = false;
+  if (ui.pinned && !gliding && size === lastSize && scrollY() < lastY - 8) ui.pinned = false;
   lastSize = size;
   lastY = scrollY();
   if (hold && !hold.fired) { clearTimeout(hold.timer); hold = null; }
@@ -4294,7 +4339,7 @@ function placeKb() {
   st.setProperty('--open', kb.open.toFixed(4));
   st.setProperty('--shell-kb', `${kb.shell ? kb.now.toFixed(1) : 0}px`);
   // The newest message stays just above the composer all the way.
-  if (kb.stick) $sc.scrollTop = $sc.scrollHeight;
+  if (kb.stick) $sc.scrollTop = endScroll();
 }
 function stepKb() {
   const t = Math.min(1, (performance.now() - kb.start) / KB_MS), e = 1 - (1 - t) ** 3;
@@ -4302,7 +4347,7 @@ function stepKb() {
   kb.open = kb.from.open + (kb.toOpen - kb.from.open) * e;
   placeKb();
   kb.raf = t < 1 ? requestAnimationFrame(stepKb) : 0;
-  if (!kb.raf) { kb.stick = false; if (!kb.toOpen) kb.shell = false; placeKb(); }
+  if (!kb.raf) { const at = kb.stick; if (!kb.toOpen) kb.shell = false; placeKb(); kb.stick = false; if (!at) clearCard(); }
 }
 function moveKb(to, open) {
   if (to === kb.to && open === kb.toOpen) return;

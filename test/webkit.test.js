@@ -55,13 +55,13 @@ async function arrive(page, sel, how, text) {
 const HOWS = ['type', 'paste', 'replace', 'compose'];
 
 // desktop: a window with a mouse and a physical keyboard. noClient: a server with no Claude set up.
-async function setup(keysSignedIn, { empty = false, desktop = false, noClient = false } = {}) {
+async function setup(keysSignedIn, { empty = false, desktop = false, noClient = false, width = 390, height = 844, theme = 'light', current = null } = {}) {
   const fake = await startFake();
   const db = createDb(fake.databaseUrl);
   const server = createApp({ client: noClient ? null : mock, db, chatPerTenMinutes: 1000, anthropicKey: noClient ? '' : 'sk-ant-test', databaseUrl: fake.databaseUrl, supabase: { url: fake.url, anonKey: fake.anonKey, serviceKey: fake.serviceKey, jwtSecret: fake.jwtSecret } }).listen(0);
   await new Promise(r => server.once('listening', r));
   const base = `http://127.0.0.1:${server.address().port}/`;
-  const context = await browser.newContext(desktop ? { viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false } : { ...devices['iPhone 15'], viewport: { width: 390, height: 844 } });
+  const context = await browser.newContext(desktop ? { viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false } : { ...devices['iPhone 15'], viewport: { width, height } });
   const page = await context.newPage();
   await page.goto(base);
   const config = { url: fake.url, anonKey: fake.anonKey };
@@ -69,7 +69,7 @@ async function setup(keysSignedIn, { empty = false, desktop = false, noClient = 
     const who = await fake.user('typing@example.com', { first_name: 'Ana', last_name: 'Silva', username: 'ana.typing' });
     const d = new Date(); d.setDate(d.getDate() - 3);
     const start = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const state = empty ? { v: 1, seen: true, next: null, spans: [], owner: who.user.id, settings: { checkin: '23:59', theme: 'light' }, current: null } : { v: 1, seen: true, next: null, spans: [], owner: who.user.id, settings: { checkin: '23:59', theme: 'light' },
+    const state = empty ? { v: 1, seen: true, next: null, spans: [], owner: who.user.id, settings: { checkin: '23:59', theme }, current } : { v: 1, seen: true, next: null, spans: [], owner: who.user.id, settings: { checkin: '23:59', theme: 'light' },
       current: { id: 'c1', start, status: 'live', notes: {}, log: [], chat: [], summary: '', summarizedUpTo: 0, checked: [], checkin: {}, intentions: [{ id: 'run', name: 'Run', type: 'do', tag: '', target: 3 }], occurrences: [{ intention_id: 'run', day: 4, done: false, detail: '' }] } };
     // The page already open saves its own state a moment later; stop it before writing ours.
     await page.evaluate(({ config, session, state }) => {
@@ -665,7 +665,7 @@ test('frame by frame: sending, waiting and the card, with the keyboard up', asyn
     const S = F.slice(at).map(f => f.scroll);
     assert.ok(S.every((y, i) => !i || y >= S[i - 1] - 1), `the view never goes back, ${JSON.stringify(F.slice(at).filter((f, i, l) => i && f.scroll < l[i - 1].scroll - 1).slice(0, 12).map(f => [Math.round(f.t - F[at].t), Math.round(f.scroll), Math.round(f.end), Math.round(f.cards[0] ? f.cards[0].h : 0), f.rows, f.meter]))}`);
     assert.ok(most(F.slice(at), f => f.scroll) <= 140, `the view glides, ${most(F.slice(at), f => f.scroll)}`);
-    assert.ok(F.at(-1).end - F.at(-1).scroll <= 2 && F.at(-1).cards[0].bottom <= F.at(-1).dock.top, 'the card ends above the composer');
+    assert.ok(F.at(-1).cards[0].bottom <= F.at(-1).dock.top && F.at(-1).dock.top - F.at(-1).cards[0].bottom < 100, 'the card ends just above the composer');
   } finally { mock.pace = pace; await done(); }
 });
 
@@ -691,4 +691,92 @@ test('frame by frame: a plan arrives in its frame, and folding the card above mo
     // The goals card above folds to a chip when the plan comes: on the screen the message stays put.
     assert.ok(most(C, f => f.user.top) <= 45, `the thread does not jump, ${most(C, f => f.user.top)}`);
   } finally { mock.pace = pace; await done(); }
+});
+
+/* What is pinned or floating never covers something to tap, at every width, in both themes. */
+const SIZES = [[320, 568, 253], [390, 844, 336], [430, 932, 346]];
+const everySize = run => Promise.all(SIZES.flatMap(([width, height, kb]) => ['light', 'dark'].map(theme => run({ width, height, kb, theme, at: `${width} ${theme}` }))));
+// The buttons of the newest card: where they are, what is around them, and what a finger would hit.
+const buttons = page => page.evaluate(() => {
+  const r = el => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
+  const card = [...document.querySelectorAll('#chat > .msg:last-child .card')].pop(), list = [...card.querySelectorAll('.row .btn')], toast = document.querySelector('.toast');
+  const hit = b => { const q = b.getBoundingClientRect(); return [[.5, .5], [.1, .15], [.9, .15], [.1, .85], [.9, .85]].every(([x, y]) => b.contains(document.elementFromPoint(q.left + q.width * x, q.top + q.height * y))); };
+  const brief = document.querySelector('.brief-line');
+  return { names: list.map(b => b.textContent), hit: list.every(hit), btn: { top: Math.min(...list.map(b => r(b).top)), bottom: Math.max(...list.map(b => r(b).bottom)) }, card: r(card), brief: r(brief), folded: !document.querySelector('.brief.open'), oneLine: r(brief).bottom - r(brief).top < 50, toast: toast ? r(toast).top : null, dock: r(document.getElementById('dock')).top };
+});
+function clear(m, at) {
+  const foot = m.toast ?? m.dock;
+  assert.equal(m.hit, true, `${at}: every part of each button can be tapped`);
+  assert.ok(m.btn.top >= m.brief.bottom && m.btn.bottom <= foot && m.card.bottom <= foot, `${at}: the buttons are clear, ${JSON.stringify(m)}`);
+  assert.ok(m.folded && m.oneLine, `${at}: the brief is its one line`);
+  // Whenever the whole card fits, the whole card shows.
+  if (m.card.bottom - m.card.top <= foot - m.brief.bottom - 24) assert.ok(m.card.top >= m.brief.bottom, `${at}: the card fits, so all of it shows, ${JSON.stringify(m)}`);
+}
+
+for (const up of [true, false]) test(`no pinned line or toast covers a card to answer, keyboard ${up ? 'up' : 'down'}, at 320, 390 and 430 in both themes`, async t => {
+  if (why) return t.skip(why);
+  await everySize(async ({ width, height, kb, theme, at }) => {
+    const { page, done } = await setup(true, { empty: true, width, height, theme });
+    try {
+      await page.waitForSelector('.chat-empty.float');
+      if (up) { await page.tap('#msg'); await keyboard(page, { kb }); await page.waitForTimeout(400); }
+      await page.fill('#msg', 'six runs, gym eight times, music five times, rentletter eight times, date night once, see mom five times');
+      await page.tap('#dock .send');
+      await page.waitForSelector('[data-a=trim-use]'); await page.waitForTimeout(1500);
+      let m = await buttons(page);
+      assert.deepEqual(m.names, ['Use suggestion', 'Keep mine']); assert.ok(m.toast, `${at}: Goals updated shows`);
+      clear(m, `${at}, with the toast`);
+      await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 12000 }); await page.waitForTimeout(700);
+      clear(await buttons(page), `${at}, once it goes`);
+      // The keyboard coming up over a card that is waiting.
+      if (!up) { await page.tap('#msg'); await keyboard(page, { kb }); await page.waitForTimeout(900); clear(await buttons(page), `${at}, when the keyboard comes up`); }
+      await page.tap('[data-a=trim-use]');
+      await page.waitForSelector('[data-a=confirm]'); await page.waitForTimeout(1500);
+      m = await buttons(page);
+      assert.deepEqual(m.names, ['Confirm', 'Tweak']);
+      clear(m, `${at}, the plan`);
+    } finally { await done(); }
+  });
+});
+
+test('the Days tab says the same day as the brief before there is a plan, at 320, 390 and 430 in both themes', async t => {
+  if (why) return t.skip(why);
+  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const span = (start, occurrences = []) => ({ id: 'p1', start, status: 'planning', notes: {}, log: [], chat: [], summary: '', summarizedUpTo: 0, checked: [], checkin: {}, intentions: [{ id: 'run', name: 'Run', type: 'do', tag: '', target: 3 }], occurrences });
+  const look = async page => {
+    const brief = await page.evaluate(() => (document.querySelector('.brief-line') || {}).textContent || '');
+    await page.tap('[data-tab=days]');
+    return { brief, ...await page.evaluate(() => {
+      const main = document.getElementById('main'), t = el => (el ? el.textContent.replace(/\u00a0/g, ' ').trim() : null), sc = document.getElementById('scroller');
+      const rows = [...document.querySelectorAll('.day')], b = document.querySelector('.no-plan .btn'), q = b && b.getBoundingClientRect();
+      return { title: t(main.querySelector('h1')), all: t(main), today: rows.map((r, i) => (r.classList.contains('today') ? i + 1 : 0)).filter(Boolean), first: t(rows[0].querySelector('.dd')), rows: rows.length, rings: document.querySelectorAll('.open-day').length,
+        button: t(b), tall: q ? q.height : 0, hit: b ? b.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)) : null, wide: sc.scrollWidth - sc.clientWidth };
+    }) };
+  };
+  await everySize(async ({ width, height, theme, at }) => {
+    const open = current => setup(true, { empty: true, width, height, theme, current });
+    // Nothing said yet, goals with no plan, and goals first given two days ago: all start today.
+    for (const [name, current] of [['nothing yet', null], ['goals', span(day(0))], ['older goals', span(day(-2))]]) {
+      const { page, done } = await open(current);
+      try {
+        await page.waitForSelector('#msg');
+        const m = await look(page), w = `${at}, ${name}`;
+        if (current) assert.match(m.brief, /^Day 1 of 10,/, w);
+        assert.equal(m.title, 'Day 1', w); assert.deepEqual(m.today, [1], w); assert.equal(m.first, 'Today', w);
+        assert.equal(m.rows, 10, w); assert.equal(m.rings, 9, `${w}: each day is quietly empty`);
+        assert.equal(m.all.match(/No plan yet/g).length, 1, `${w}: said once`);
+        assert.doesNotMatch(m.all, /Not started|Draft|Starts in/, w);
+        assert.ok(m.button === 'Open chat' && m.tall >= 44 && m.hit && m.wide === 0, `${w}: a real button`);
+        await page.tap('.no-plan .btn');
+        assert.equal(await page.evaluate(() => document.querySelector('[data-tab=chat]').getAttribute('aria-current')), 'page', `${w}: it opens the chat`);
+      } finally { await done(); }
+    }
+    const { page, done } = await open(span(day(3)));
+    try {
+      await page.waitForSelector('#msg');
+      const m = await look(page);
+      assert.match(m.brief, /^Starts in 3 days,/, at);
+      assert.equal(m.title, 'Starts in 3 days', at); assert.deepEqual(m.today, [], at); assert.equal(m.all.match(/No plan yet/g).length, 1, at);
+    } finally { await done(); }
+  });
 });
