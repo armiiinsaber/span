@@ -1,6 +1,28 @@
 # Real runs
 
-## Latest: the trim check, scenarios 1, 2 and 19 three times, on Opus 5.5 at low effort
+## Latest: the trim follow up with nothing forced, scenarios 1 and 19 once, on Opus 5.5 at low effort
+
+In `auto-trim/`, run on 2026-12-27 after every request went to `tool_choice` auto, since Opus 5.5 turns away a request that forces a tool.
+
+| Scenario | Run 1 |
+|---|---|
+| 1 full dump | pass |
+| 19 rambling | pass |
+
+The correction fired in 0 of 3 turns: both first replies came with their trim card. In scenario 19 the plan check retried once and still had 4 flags, all on light evenings, and the planning turn took 52 seconds to its first word. The reading goal was lowered from 9 to 5 there, while the plan kept it on all 9 days. No check looks for that.
+
+So the correction was also run on its own, twice, with four goals of 8 sessions each and a first reply written by hand that called no `suggest_trim`. The follow up went to the real API.
+
+| First reply | Follow up | Trim card |
+|---|---|---|
+| "All four are in." | auto, no 400 | run 8 to 5, gym 8 to 5, Rentletter 8 to 6, music 8 to 6 |
+| The same, then a lighter version offered in words | auto, no 400 | run 8 to 5, gym 8 to 4, Rentletter 8 to 6, music 8 to 6 |
+
+The old shape, with `suggest_trim` forced, was sent once to compare and came back as a 400.
+
+Spend was $0.36: $0.30 for the scenarios, where the usage table matched, and $0.06 for the correction.
+
+## Earlier: the trim check, scenarios 1, 2 and 19 three times, on Opus 5.5 at low effort
 
 In `trim-check/`, run on 2026-09-30 after the server began to check every planning turn for a trim offered in words with no card, or goals past a comfortable load (3 sessions a day) with no trim. Either one gets one follow up request, and the harness counts each one.
 
