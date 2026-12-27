@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
 const { runChat, buildMessages, contextBlock, CEILING, MAX_ROUNDS } = require('../lib/chat');
 
 const days = Array.from({ length: 10 }, (_, i) => ({ day: i + 1, date: `2026-09-${String(23 + i).padStart(2, '0')}`, weekday: 'Wednesday' }));
@@ -19,11 +21,12 @@ function scripted(replies) {
           on(e, cb) { if (e === 'text') onText = cb; return this; },
           abort() {},
           async finalMessage() {
+            if (reply.fail) throw reply.fail;
             for (const w of (reply.text || '').split(/(?<= )/)) onText(w);
             const content = [];
             if (reply.text) content.push({ type: 'text', text: reply.text });
             for (const [i, t] of (reply.tools || []).entries()) content.push({ type: 'tool_use', id: `t${calls.length}_${i}`, name: t[0], input: t[1] });
-            return { stop_reason: reply.tools ? 'tool_use' : 'end_turn', content };
+            return { stop_reason: reply.stop || (reply.tools ? 'tool_use' : 'end_turn'), content };
           },
         };
       },
@@ -206,12 +209,13 @@ const tooMuch = ['update_goals', { changes: [goal('gym', 8), goal('music', 8), g
 const trim = ['suggest_trim', { trims: [{ goal_id: 'gym', requested: 8, suggested: 5 }, { goal_id: 'music', requested: 8, suggested: 4 }], reason: 'Too full' }];
 const withLog = async (client, b) => { const ev = [], logs = []; await runChat(client, b, (e, d) => ev.push([e, d]), { log: m => logs.push(m) }); return { ev, logs }; };
 
-test('goals past a comfortable load with no trim get one forced follow up, and the card joins the turn', async () => {
+test('goals past a comfortable load with no trim get one follow up that asks for it, and the card joins the turn', async () => {
   const client = scripted([{ text: 'All added.', tools: [tooMuch] }, { tools: [trim] }]);
   const { ev, logs } = await withLog(client, body());
   assert.equal(client.calls.length, 2);
-  assert.deepEqual(client.calls[1].tool_choice, { type: 'tool', name: 'suggest_trim' });
-  assert.equal(client.calls[1].thinking, undefined, 'a forced call comes without thinking');
+  assert.deepEqual(client.calls[1].tool_choice, { type: 'auto' });
+  assert.deepEqual(client.calls[1].thinking, { type: 'adaptive' });
+  assert.match(TRIM_NUDGE.load, /over the comfortable load.*You must call suggest_trim in this response/);
   assert.equal(client.calls[1].messages.at(-1).content.at(-1).text, TRIM_NUDGE.load);
   assert.deepEqual(ev.map(e => e[0]).filter(e => e !== 'text'), ['goals', 'trim']);
   assert.deepEqual(logs, ['trim correction: load']);
@@ -240,12 +244,54 @@ test('a follow up that neither trims nor writes loses the offer anyway', async (
   assert.deepEqual(ev.find(e => e[0] === 'replace')[1], { text: 'Two runs saved.' });
 });
 
-test('a forced trim that fails twice ends with the reply and no error', async () => {
+test('a trim that fails twice ends with the reply and no error', async () => {
   const bad = ['suggest_trim', { trims: [{ goal_id: 'gym', requested: 3, suggested: 2 }] }];
   const client = scripted([{ text: 'All added.', tools: [tooMuch] }, { tools: [bad] }, { tools: [bad] }]);
   const { ev } = await withLog(client, body());
   assert.equal(client.calls.length, 3);
   assert.equal(ev.some(e => e[0] === 'error' || e[0] === 'trim' || e[0] === 'replace'), false);
+});
+
+test('over the load, a follow up that still brings no trim loses the offer, whatever it does instead', async () => {
+  const first = { text: 'All added. Here is a lighter version.', tools: [tooMuch] };
+  const instead = [{ text: 'I would trim the gym.' }, {}, { tools: [['update_brief', { rules: [], questions: [] }]] }, { text: 'Trim', stop: 'max_tokens' }, { stop: 'refusal' }];
+  for (const second of instead) {
+    const { ev } = await withLog(scripted([first, second]), body());
+    assert.deepEqual(ev.find(e => e[0] === 'replace')?.[1], { text: 'All added.' }, JSON.stringify(second));
+    assert.equal(ev.some(e => e[0] === 'error' || e[0] === 'trim'), false, JSON.stringify(second));
+  }
+});
+
+test('a follow up that fails outright takes the offer with it, and the error still comes through', async () => {
+  const client = scripted([{ text: 'All added. Here is a lighter version.', tools: [tooMuch] }, { fail: new Error('down') }]);
+  const ev = [];
+  await assert.rejects(runChat(client, body(), (e, d) => ev.push([e, d])), /down/);
+  assert.deepEqual(ev.at(-1), ['replace', { text: 'All added.' }]);
+});
+
+test('no request to Anthropic forces a tool: every kind of turn and both follow ups, and nothing in the code', async () => {
+  const offer = { text: 'Here is a lighter version.' };
+  const turns = [
+    [[{ text: 'All added.', tools: [tooMuch] }, { tools: [trim] }], body()],
+    [[{ text: 'All added.', tools: [tooMuch] }, {}], body()],
+    [[offer, { tools: [['suggest_trim', { trims: [{ goal_id: 'run', requested: 2, suggested: 1 }], reason: 'Room' }]] }], body()],
+    [[{ text: 'Rest tonight.' }], body({ phase: 'live', current_day: 4 })],
+    [[{ text: 'All added.', tools: [tooMuch] }, { tools: [trim] }], body({ phase: 'live', current_day: 2 })],
+    [[{ text: 'Runs held.' }], body({ phase: 'review', event: { kind: 'review' } })],
+    [[{ text: 'So far, so good.' }], body({ phase: 'live', current_day: 4, message: null, event: { kind: 'early_review', day: 4 } })],
+  ];
+  for (const [replies, b] of turns) {
+    const n = replies.length, client = scripted(replies);
+    await withLog(client, b);
+    assert.equal(client.calls.length, n);
+    for (const c of client.calls) assert.ok(!c.tool_choice || c.tool_choice.type === 'auto', JSON.stringify(c.tool_choice));
+  }
+  // The code too, so a path no test reaches cannot bring one back.
+  const root = path.join(__dirname, '..');
+  const files = ['server.js', ...['lib', 'scripts'].flatMap(d => fs.readdirSync(path.join(root, d)).map(f => path.join(d, f)))].filter(f => /\.m?js$/.test(f));
+  let seen = 0;
+  for (const f of files) for (const m of fs.readFileSync(path.join(root, f), 'utf8').matchAll(/\btool_choice\b.{0,20}/g)) { seen++; assert.match(m[0], /^tool_choice: \{ type: 'auto' \}/, f); }
+  assert.ok(seen > 0);
 });
 
 test('no follow up when a trim came, one is waiting, it was just answered, or a live turn only talks', async () => {
